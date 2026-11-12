@@ -134,6 +134,10 @@ inline std::vector<FireModelLine> fire_model_summary (const FireParams& fp)
         // reinit_iters = 0 skips the reinitialisation and its clamp (FireLayer::advance)
         const std::string reinit_off = (fp.levelset_reinit_iters == 0) ? " (off: levelset.reinit_iters = 0)" : "";
         add("  level-set reinitialization", "levelset.reinit_scheme", fp.levelset_reinit_scheme + reinit_off);
+        if (fp.levelset_reinit_scheme == "direct") {
+            add("  level-set direct reinit band [cells]", "levelset.reinit_direct_band", real_str(fp.levelset_reinit_direct_band));
+            add("  level-set direct reinit monotone", "levelset.reinit_direct_monotone", on_off(fp.levelset_reinit_direct_monotone));
+        }
         add("  level-set reinitialization clamp", "levelset.reinit_clamp", fp.levelset_reinit_clamp + reinit_off);
         add("  level-set artificial viscosity", "levelset.eps_visc", real_str(fp.levelset_eps_visc));
         add("  level-set wall extrapolation", "levelset.wall_extrapolate", on_off(fp.levelset_wall_extrapolate));

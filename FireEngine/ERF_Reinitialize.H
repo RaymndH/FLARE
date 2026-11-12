@@ -5,13 +5,16 @@
 #include <ERF_FireGrid.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_Gpu.H>
+#include <vector>
+#include <cmath>
+#include <algorithm>
 #include <ERF_NumericalSchemes.H>
 #include <ERF_LevelSetAdvection.H>
 
 /**
  * @file ERF_Reinitialize.H
  * @brief Level-set reinitialization: restore phi to a metric signed distance
- * (|grad phi| = 1) without moving the front. Two schemes, selected by
+ * (|grad phi| = 1) without moving the front. Three schemes, selected by
  * erf.fire.levelset.reinit_scheme:
  *
  *  "wrf" (default), reinitialize_phi(): WRF-Fire's reinit_ls_rk3 /
@@ -61,6 +64,15 @@
  *  where Wicker-Skamarock is second order. The same dtau default and the same
  *  final min() safeguard apply. Neither scheme removes the error of building
  *  the gradient from independent x and y one-sided derivatives.
+ *
+ *  "direct", reinitialize_phi_direct(): solves the eikonal equation
+ *  |grad phi| = 1 exactly instead of relaxing toward it in pseudo-time. The
+ *  front is the marching-squares phi = 0 polyline; cells within
+ *  erf.fire.levelset.reinit_direct_band cells of it get the signed distance
+ *  to the nearest segment, cells adjacent to the front keep their value (so
+ *  the front does not move), farther cells are set to +-band*dx. Serial on
+ *  one rank (the fire grid is gathered), not periodic-aware; see the
+ *  function's comment.
  *
  * Differences from WRF in the "wrf" scheme, by design:
  *   - Units: WRF's LFN and ERF's fire_phi are both metric signed distance at
@@ -559,6 +571,144 @@ inline void reinitialize_phi(amrex::MultiFab& phi,
     }
 
     MultiFab::Copy(phi, phi0, 0, 0, 1, 0);
+}
+
+/**
+ * @brief Direct (exact-distance) reinitialization: no pseudo-time PDE.
+ *
+ * The front is the piecewise-linear phi = 0 polyline (marching squares on the
+ * cell-centre values). Every cell within `band_cells` of it is set to the
+ * signed distance to the nearest segment, the sign taken from the old phi;
+ * farther cells are set to +-band_cells*dx. The field is gathered onto one
+ * box (rank 0) and processed there on the host, so it is serial: meant for
+ * the fire grid, which is small. The domain is not treated as periodic (a
+ * front crossing a periodic edge sees only the segments on its own side).
+ *
+ * Cells next to the front (a neighbour of the other sign) are left unchanged, so
+ * the front is exactly preserved (re-placing it from exact distances moves it
+ * O(dx^2 kappa) per call, far more than one step's advance). With `monotone`,
+ * a cell that was burned (phi < 0) on entry stays burned; no other clamp.
+ * Cells under the non-burnable mask with wall_extrap are left untouched.
+ *
+ * @param[in,out] phi        Level-set field [m], valid cells modified.
+ * @param[in]     geom       Fire-grid geometry (single level).
+ * @param[in]     band_cells Half-width of the exact-distance band [cells].
+ * @param[in]     mask       Optional non-burnable mask, read only with wall_extrap.
+ * @param[in]     wall_extrap  Leave mask cells untouched.
+ * @param[in]     monotone   Keep burned cells burned.
+ * @param[in]     clamp_ref  If given (phi's BoxArray and DistributionMapping), the result is
+ *                           clamped to min(phi, clamp_ref) as in the PDE schemes: the level set
+ *                           before the advection, so reinit never raises phi above it.
+ */
+inline void reinitialize_phi_direct(amrex::MultiFab& phi,
+                                     const amrex::Geometry& geom,
+                                     amrex::Real band_cells,
+                                     const amrex::MultiFab* mask = nullptr,
+                                     bool wall_extrap = false,
+                                     bool monotone = true,
+                                     const amrex::MultiFab* clamp_ref = nullptr)
+{
+    using namespace amrex;
+    const Box dom = geom.Domain();
+    const Real dx = geom.CellSize(0), dy = geom.CellSize(1);
+    const Real band_m = band_cells * std::min(dx, dy);
+
+    BoxArray ba(dom);
+    DistributionMapping dm(ba);
+    MultiFab one(ba, dm, 1, 0, MFInfo().SetArena(The_Pinned_Arena()));
+    MultiFab mone;
+    const bool use_mask = wall_extrap && (mask != nullptr);
+    if (use_mask) { mone.define(ba, dm, 1, 0, MFInfo().SetArena(The_Pinned_Arena())); mone.ParallelCopy(*mask, 0, 0, 1); }
+    one.ParallelCopy(phi, 0, 0, 1);
+
+    for (MFIter mfi(one); mfi.isValid(); ++mfi) {
+        const Box& bx = mfi.validbox();
+        Array4<Real> f = one.array(mfi);
+        Array4<const Real> mk;
+        if (use_mask) { mk = mone.const_array(mfi); }
+        const int k = bx.smallEnd(2);
+        const int i0 = bx.smallEnd(0), i1 = bx.bigEnd(0), j0 = bx.smallEnd(1), j1 = bx.bigEnd(1);
+        const int nx = i1 - i0 + 1, ny = j1 - j0 + 1;
+        std::vector<Real> dist(static_cast<std::size_t>(nx) * ny, band_m);
+        std::vector<Real> old(static_cast<std::size_t>(nx) * ny);
+        auto id = [&](int i, int j) { return static_cast<std::size_t>(j - j0) * nx + (i - i0); };
+        for (int j = j0; j <= j1; ++j) { for (int i = i0; i <= i1; ++i) { old[id(i, j)] = f(i, j, k); } }
+
+        // distance from the point of cell (i, j) to segment (a, b), folded into dist over its band
+        const int rx = static_cast<int>(std::ceil(band_cells)) + 1;
+        auto add_segment = [&](Real ax, Real ay, Real bx_, Real by) {
+            const Real abx = bx_ - ax, aby = by - ay, L2 = abx*abx + aby*aby + Real(1.0e-30);
+            const int ci0 = std::max(i0, static_cast<int>(std::floor(std::min(ax, bx_) / dx)) - rx);
+            const int ci1 = std::min(i1, static_cast<int>(std::floor(std::max(ax, bx_) / dx)) + rx);
+            const int cj0 = std::max(j0, static_cast<int>(std::floor(std::min(ay, by) / dy)) - rx);
+            const int cj1 = std::min(j1, static_cast<int>(std::floor(std::max(ay, by) / dy)) + rx);
+            for (int j = cj0; j <= cj1; ++j) {
+                for (int i = ci0; i <= ci1; ++i) {
+                    const Real px = (i + Real(0.5)) * dx, py = (j + Real(0.5)) * dy;
+                    const Real t = std::min(Real(1), std::max(Real(0), ((px - ax)*abx + (py - ay)*aby) / L2));
+                    const Real qx = ax + t*abx - px, qy = ay + t*aby - py;
+                    const Real d = std::sqrt(qx*qx + qy*qy);
+                    Real& dd = dist[id(i, j)];
+                    if (d < dd) { dd = d; }
+                }
+            }
+        };
+
+        // marching squares on the square with corners at cell centres (i, j) .. (i+1, j+1)
+        for (int j = j0; j < j1; ++j) {
+            for (int i = i0; i < i1; ++i) {
+                const Real v[4] = {old[id(i, j)], old[id(i+1, j)], old[id(i+1, j+1)], old[id(i, j+1)]};
+                const Real cx[4] = {(i+Real(0.5))*dx, (i+Real(1.5))*dx, (i+Real(1.5))*dx, (i+Real(0.5))*dx};
+                const Real cy[4] = {(j+Real(0.5))*dy, (j+Real(0.5))*dy, (j+Real(1.5))*dy, (j+Real(1.5))*dy};
+                Real px[4], py[4]; int np = 0;
+                for (int e = 0; e < 4; ++e) {            // crossings on edges e -> e+1
+                    const int e1 = (e + 1) % 4;
+                    if ((v[e] < 0) != (v[e1] < 0)) {
+                        const Real t = v[e] / (v[e] - v[e1]);
+                        px[np] = cx[e] + t*(cx[e1] - cx[e]); py[np] = cy[e] + t*(cy[e1] - cy[e]); ++np;
+                    }
+                }
+                if (np == 2) { add_segment(px[0], py[0], px[1], py[1]); }
+                else if (np == 4) {                      // saddle: pair by the sign of the centre value
+                    const bool centre_neg = (v[0] + v[1] + v[2] + v[3]) < 0;
+                    const bool c0_neg = v[0] < 0;
+                    if (centre_neg == c0_neg) { add_segment(px[0], py[0], px[3], py[3]); add_segment(px[1], py[1], px[2], py[2]); }
+                    else                      { add_segment(px[0], py[0], px[1], py[1]); add_segment(px[2], py[2], px[3], py[3]); }
+                }
+            }
+        }
+
+        for (int j = j0; j <= j1; ++j) {
+            for (int i = i0; i <= i1; ++i) {
+                if (use_mask && mk(i, j, k) > Real(0.5)) { continue; }
+                const Real o = old[id(i, j)];
+                // Cells with a neighbour of the other sign keep their value, so the front (the
+                // marching-squares polyline) is reproduced exactly. Re-placing it from exact
+                // distances would move it O(dx^2 kappa) per call, which exceeds a step's advance.
+                const bool near = (i > i0 && (old[id(i-1, j)] < 0) != (o < 0)) || (i < i1 && (old[id(i+1, j)] < 0) != (o < 0))
+                               || (j > j0 && (old[id(i, j-1)] < 0) != (o < 0)) || (j < j1 && (old[id(i, j+1)] < 0) != (o < 0));
+                if (near) { continue; }
+                Real d = (o < 0) ? -dist[id(i, j)] : dist[id(i, j)];
+                if (monotone && o < 0 && d >= 0) { d = -Real(1.0e-3) * std::min(dx, dy); }
+                f(i, j, k) = d;
+            }
+        }
+    }
+    phi.ParallelCopy(one, 0, 0, 1);
+
+    if (clamp_ref != nullptr) {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(clamp_ref->boxArray() == phi.boxArray()
+                                         && clamp_ref->DistributionMap() == phi.DistributionMap(),
+                                         "reinitialize_phi_direct: clamp_ref must share phi's BoxArray and DistributionMapping");
+        for (MFIter mfi(phi); mfi.isValid(); ++mfi) {
+            auto out = phi.array(mfi);
+            auto pin = clamp_ref->const_array(mfi);
+            ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                out(i, j, k) = amrex::min(out(i, j, k), pin(i, j, k));
+            });
+        }
+        Gpu::streamSynchronize();
+    }
 }
 
 } // namespace fire_levelset

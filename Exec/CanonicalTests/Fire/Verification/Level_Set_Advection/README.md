@@ -101,8 +101,13 @@ signaling-NaN trap that made the level-set path abort.
 
 `erf.fire.levelset.reinit_scheme` selects the scheme: `"wrf"` (default),
 WRF-Fire's `reinit_ls_rk3` (Wicker-Skamarock RK3, flux-form WENO5 near the
-front, `dtau = 0.01*dx`), or `"jiang_peng"`, Jiang and Peng's HJ-WENO5 with
-SSP-RK3. Neither has a subcell correction; both end with
+front, `dtau = 0.01*dx`), `"jiang_peng"`, Jiang and Peng's HJ-WENO5 with
+SSP-RK3, or `"direct"`, which solves the eikonal equation `|grad phi| = 1`
+exactly: the signed distance to the marching-squares `phi = 0` polyline within
+`erf.fire.levelset.reinit_direct_band` cells (default 10), with cells next to
+the front left unchanged so the front does not move. `"direct"` gathers the
+fire grid onto one rank and runs serially on the host, and does not see across
+periodic edges. The two PDE schemes have no subcell correction; both end with
 `phi = min(phi_out, phi_in)`, so the burned area never shrinks and `phi` is
 restored toward a unit gradient only where that lowers it. The decks here keep
 `reinit_iters = 100` (WRF-Fire uses one step per call, at the same `dtau`),

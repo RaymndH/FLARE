@@ -1378,7 +1378,12 @@ void FireLayer::advance(const FireForcing& forcing)
                 // "post_advection": against the advected field.
                 const amrex::MultiFab* clamp_ref =
                     (m_params.levelset_reinit_clamp == "step_start") ? m_phi_prev.get() : nullptr;
-                if (use_jp) {
+                if (m_params.levelset_reinit_scheme == "direct") {
+                    fire_levelset::reinitialize_phi_direct(*fire_phi, m_fg.geom,
+                                          m_params.levelset_reinit_direct_band,
+                                          fire_nonburnable.get(), wall_extrap,
+                                          m_params.levelset_reinit_direct_monotone, clamp_ref);
+                } else if (use_jp) {
                     fire_levelset::reinitialize_phi_jiang_peng(*fire_phi, m_fg.geom,
                                           m_params.levelset_reinit_iters, dtau,
                                           fire_nonburnable.get(), wall_extrap,

@@ -175,7 +175,9 @@ struct FireParams
     int               levelset_reinit_iters   = 1;     ///< Outer RK3 pseudo-time steps per reinitialization (WRF's fire_lsm_reinit_iter; WRF's own comment: "1 iter each time step is enough")
     amrex::Real       levelset_reinit_dtau    = -1.0;  ///< Reinitialization pseudo-dt [m] (<=0 = auto: 0.01*dx for both schemes, as in WRF-Fire)
     std::string       levelset_reinit_clamp   = "step_start"; ///< Reference of the reinit's final min(phi, phi_ref) clamp: "step_start" (WRF-Fire's, the level set before the subcycle's advection) or "post_advection" (the advected field, the form before 2026-10); see ERF_Reinitialize.H
-    std::string       levelset_reinit_scheme  = "wrf"; ///< "wrf" (default, port of WRF-Fire's reinit_ls_rk3) or "jiang_peng" (Jiang & Peng 2000 HJ-WENO5 + SSP-RK3); see ERF_Reinitialize.H
+    std::string       levelset_reinit_scheme  = "wrf"; ///< "wrf" (default, port of WRF-Fire's reinit_ls_rk3) or "jiang_peng" (Jiang & Peng 2000 HJ-WENO5 + SSP-RK3) or "direct" (exact signed distance to the marching-squares front, the eikonal solution); see ERF_Reinitialize.H
+    amrex::Real       levelset_reinit_direct_band = 10.0; ///< direct scheme only: half-width of the exact-distance band [cells]; cells beyond are set to +-band*dx
+    bool              levelset_reinit_direct_monotone = true; ///< direct scheme only: a cell burned on entry stays burned (the PDE schemes' min() clamp does this)
     amrex::Real       levelset_reinit_jp_sign_eps2 = -1.0; ///< jiang_peng only: term added to phi0^2 under the smoothed-sign sqrt (<=0 = auto dx^2, Jiang & Peng's "delta comparable to the spatial step size" read as an area scale); set to dx to test the literal-linear reading
     std::string       levelset_gradient       = "weno5z_front"; ///< One-sided derivatives: "upwind" (first order), "weno5z" (HJ-WENO5-Z everywhere) or "weno5z_front" (WENO within weno_band_cells of the front, first order elsewhere; the WRF-Fire default)
     int               levelset_grad_scheme    = 2;     ///< levelset_gradient resolved: 0 upwind, 1 weno5z, 2 weno5z_front
@@ -1115,7 +1117,10 @@ struct FireParams
        pp.query("levelset.reinit_iters", levelset_reinit_iters);
        pp.query("levelset.reinit_dtau", levelset_reinit_dtau);
        pp.query("levelset.reinit_scheme", levelset_reinit_scheme);
-       one_of("levelset.reinit_scheme", levelset_reinit_scheme, {"wrf", "jiang_peng"});
+       one_of("levelset.reinit_scheme", levelset_reinit_scheme, {"wrf", "jiang_peng", "direct"});
+       pp.query("levelset.reinit_direct_band", levelset_reinit_direct_band);
+       pp.query("levelset.reinit_direct_monotone", levelset_reinit_direct_monotone);
+       if (!(levelset_reinit_direct_band > 0)) { amrex::Abort("erf.fire.levelset.reinit_direct_band must be > 0"); }
        pp.query("levelset.reinit_clamp", levelset_reinit_clamp);
        one_of("levelset.reinit_clamp", levelset_reinit_clamp, {"post_advection", "step_start"});
        pp.query("levelset.reinit_jp_sign_eps2", levelset_reinit_jp_sign_eps2);
@@ -1158,7 +1163,7 @@ struct FireParams
            }
        } else {
            for (const char* k : {"levelset.cfl", "levelset.eps_visc", "levelset.reinit_every", "levelset.reinit_iters",
-                                 "levelset.reinit_dtau", "levelset.reinit_scheme", "levelset.reinit_clamp", "levelset.reinit_jp_sign_eps2",
+                                 "levelset.reinit_dtau", "levelset.reinit_scheme", "levelset.reinit_clamp", "levelset.reinit_direct_band", "levelset.reinit_direct_monotone", "levelset.reinit_jp_sign_eps2",
                                  "levelset.wall_extrapolate", "levelset.ellipse", "levelset.ellipse_lw",
                                  "levelset.ellipse_lw_max", "levelset.gradient", "levelset.weno_band_cells",
                                  "levelset.eps_visc_front", "levelset.visc_front_cells", "levelset.visc_transition_cells"}) {
