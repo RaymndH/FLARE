@@ -6864,6 +6864,12 @@ Rate of spread
 |                                                | keep the full load. Through I_R it lowers the default wind |                                |                        |
 |                                                | limit 0.9 I_R too. Same readers as the row above           |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.wrf_net_fuel_load_formula**         | WRF-Fire comparison: the Rothermel net fuel load,          | "rothermel", "wrf"             | "rothermel"            |
+|                                                | "rothermel" w_0 (1 - S_T) (Rothermel 1972) or "wrf"        |                                |                        |
+|                                                | w_0 / (1 + S_T) as WRF-Fire. "wrf" raises I_R and R0 by    |                                |                        |
+|                                                | 1/(1 - S_T^2) = 1.0031; packing ratio and bulk density     |                                |                        |
+|                                                | keep w_0. Same readers as the rows above                   |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.directional_ros**                   | Evaluate the rate along the front normal on the level-set  | Boolean                        | true                   |
 |                                                | path; false spreads the head rate in every direction       |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+

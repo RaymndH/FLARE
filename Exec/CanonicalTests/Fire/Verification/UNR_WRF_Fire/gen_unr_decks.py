@@ -158,6 +158,7 @@ def deck(case, solver, wind=None):
               'erf.fire.use_wind_limit = false', 'erf.fire.use_terrain_wind = false', 'erf.fire.ros_model = "rothermel"',
               'erf.fire.reaction_velocity_formula = "rothermel"   # WRF: A = 1/(4.774 s^0.1 - 7.27) (Rothermel 1972)',
               'erf.fire.wrf_bmst_compat = true                   # WRF: load net of its moisture share, (1 - M/(1+M)) fgi',
+              'erf.fire.wrf_net_fuel_load_formula = "wrf"        # WRF: net load wn = fgi/(1 + st), not fgi (1 - st)',
               f'erf.fire.levelset.gradient = "{"weno5z" if case < 3 else "weno5z_front"}"   # WRF fire_upwinding {7 if case < 3 else 9}',
               f'erf.fire.levelset.eps_visc = {0.4*dx/ratio:.3f}   # WRF fire_viscosity 0.4 is in fire cells (adds visc |R| dx lap phi); ERF eps is metres', f'erf.fire.levelset.eps_visc_front = {0.4*dx/ratio:.3f}   # WRF fire_viscosity_bg default 0.4 cells',
               'erf.fire.coupling_type = "lagged"', 'erf.fire.inject_latent = true',

@@ -46,7 +46,7 @@ TEST(FireModelSummary, AnEmptyDeckNamesEveryPhysics)
 {
     FireParams fp;
     const auto m = by_key(fp);
-    for (const char* k : {"ros_model", "reaction_velocity_formula", "wrf_bmst_compat",
+    for (const char* k : {"ros_model", "reaction_velocity_formula", "wrf_bmst_compat", "wrf_net_fuel_load_formula",
                           "rothermel_cell_moisture", "use_wind_limit", "wind_limit", "propagation_method",
                           "farsite.shape", "farsite.front_update", "wind_interp", "wind_ref_ht", "wind_sample_ht",
                           "wind_below_first_cell", "use_waf", "waf_formula", "use_terrain_wind", "prescribed_wind",

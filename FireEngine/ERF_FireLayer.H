@@ -1079,7 +1079,7 @@ private:
     std::unique_ptr<amrex::MultiFab>         fire_rc_cell;
     /// Rothermel coefficients of one fuel at the given dead fuel moistures,
     /// with the deck's coefficient options (use_wind_limit, wind_limit,
-    /// reaction_velocity_formula, wrf_bmst_compat). Every m_rc goes through
+    /// reaction_velocity_formula, wrf_bmst_compat, wrf_net_fuel_load_formula). Every m_rc goes through
     /// here, so the start-up and moisture_dynamic paths cannot differ.
     RothermelComputed rothermel_coefficients(const FuelModelParams& fp, amrex::Real m1,
                                              amrex::Real m10, amrex::Real m100) const;

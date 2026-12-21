@@ -12,10 +12,11 @@ RothermelComputed compute_rothermel_params(const FuelModelParams& fp,
                                            bool use_wind_limit,
                                            int wind_limit_mode,
                                            bool use_rothermel_a_formula,
-                                           bool wrf_bmst_compat)
+                                           bool wrf_bmst_compat,
+                                           bool use_wrf_net_fuel_load)
 {
     return rothermel_coefficients(fp, moisture_1hr, moisture_10hr, moisture_100hr, use_wind_limit, wind_limit_mode,
-                                  use_rothermel_a_formula, wrf_bmst_compat);
+                                  use_rothermel_a_formula, wrf_bmst_compat, use_wrf_net_fuel_load);
 }
 
 
@@ -56,7 +57,8 @@ std::vector<RothermelComputed> build_fuel_rothermel_table(
     const FuelModelParams* fp_tbl,
     int wind_limit_mode,
     bool use_rothermel_a_formula,
-    bool wrf_bmst_compat)
+    bool wrf_bmst_compat,
+    bool use_wrf_net_fuel_load)
 {
     std::vector<RothermelComputed> table(ROTHERMEL_TABLE_SIZE);
 
@@ -86,7 +88,8 @@ std::vector<RothermelComputed> build_fuel_rothermel_table(
             continue;
         }
         table[slot] = compute_rothermel_params(fp, moisture_1hr, moisture_10hr, moisture_100hr, use_wind_limit,
-                                              wind_limit_mode, use_rothermel_a_formula, wrf_bmst_compat);
+                                              wind_limit_mode, use_rothermel_a_formula, wrf_bmst_compat,
+                                              use_wrf_net_fuel_load);
     }
     return table;
 }
@@ -157,7 +160,8 @@ void build_cell_rothermel_coefficients(MultiFab& rc_cell,
                                        bool use_wind_limit,
                                        int wind_limit_mode,
                                        bool use_rothermel_a_formula,
-                                       bool wrf_bmst_compat)
+                                       bool wrf_bmst_compat,
+                                       bool use_wrf_net_fuel_load)
 {
     AMREX_ALWAYS_ASSERT(rc_cell.nComp() >= ROTHERMEL_RC_NCOMP);
     const bool has_codes = (fuel_model != nullptr);
@@ -181,7 +185,7 @@ void build_cell_rothermel_coefficients(MultiFab& rc_cell,
             // a fuel with no load (a non-burnable code) cannot spread
             const RothermelComputed rc = (fuel_total_load_kg_m2(fp_cell) > 0.0)
                 ? rothermel_coefficients(fp_cell, m1, m10, m100, use_wind_limit, wind_limit_mode,
-                                         use_rothermel_a_formula, wrf_bmst_compat)
+                                         use_rothermel_a_formula, wrf_bmst_compat, use_wrf_net_fuel_load)
                 : RothermelComputed{};
             pack_rothermel(rc, rcc, i, j);
         });

@@ -84,6 +84,7 @@ comments in the decks name the WRF entry each line reproduces.
 | Wind height | `fire_wind_height = 6.5`, log law from z0 = 0.1 m below the first level | `wind_ref_ht = 6.5`, `wind_below_first_cell = "log"`, `wind_sample_z0 = 0.1` |
 | Rothermel reaction velocity | exponent A = 1/(4.774 s^0.1 - 7.27) (Rothermel 1972) | `reaction_velocity_formula = "rothermel"` |
 | Rothermel fuel load | (1 - M/(1+M)) fgi | `wrf_bmst_compat = true` |
+| Rothermel net fuel load | wn = fgi / (1 + st) | `wrf_net_fuel_load_formula = "wrf"` (ERF default fgi (1 - st), 0.31 % lower) |
 | Heat content | 7496 Btu/lb (`cmbcnst` x 4.30e-4) | custom fuel 1000, `heat_content_J_kg = 17.433e6` |
 | Fuel category 1 | fgi 0.166 kg/m2, depth 0.305 m, savr 3500 /ft, Mx 0.12, density 32 lb/ft3 | custom fuel 1000 with the same values (density 512 kg/m3); mineral contents 0.0555 and 0.010 are ERF's fixed values, as WRF's |
 | Fuel moisture | `fuelmc_g = 0.08` | `moisture_1hr`, `_10hr`, `_100hr = 0.08`, `moisture_dynamic = false` |
