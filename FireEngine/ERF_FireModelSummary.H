@@ -155,6 +155,9 @@ inline std::vector<FireModelLine> fire_model_summary (const FireParams& fp)
                     fp.directional_ellipse_lw == 1 ? "anderson" : "model");
             }
             add("  split Hamiltonian", "directional_split_hamiltonian", on_off(fp.directional_split_hamiltonian));
+            if (!fp.directional_split_hamiltonian) {
+                add("  front normal", "directional_normal", fp.directional_normal == 1 ? "upwind" : "central");
+            }
         }
     } else {
         add("  FARSITE shape", "farsite.shape",

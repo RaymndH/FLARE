@@ -6886,6 +6886,13 @@ Rate of spread
 |                                                | flux; removes the grid-orientation dependence at oblique   |                                |                        |
 |                                                | wind angles; needs ros_model = rothermel                   |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.directional_normal**                | Front normal of the unsplit path, from which R(n) is       | "central", "upwind"            | "central"              |
+|                                                | built: central differences, or the Godunov one-sided       |                                |                        |
+|                                                | derivatives that |grad phi| is built from, as WRF-Fire's   |                                |                        |
+|                                                | tend_ls. In a corner of the front the central difference   |                                |                        |
+|                                                | gives the flank cells beside it part of the wind term and  |                                |                        |
+|                                                | widens the flanks; not read with the split Hamiltonian     |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.directional_ellipse_lw**            | Flank rate of that ellipse: the model's no-wind, no-slope  | "model", "anderson"            | "model"                |
 |                                                | rate, or b over Anderson's (1983) length-to-width ratio at |                                |                        |
 |                                                | the effective wind speed; head and back unchanged; needs   |                                |                        |

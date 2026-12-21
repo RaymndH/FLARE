@@ -213,3 +213,84 @@ TEST(DirectionalShape, EffectiveWindBisectionAndCap)
     EXPECT_NEAR(d3.e.LB, 3.0, REL);
     EXPECT_NEAR(directional_ellipse_speed(d3, 0.0, 1.0), d3.e.b / 3.0, REL * d3.e.b);
 }
+
+// ---------------------------------------------------------------------------
+// erf.fire.directional_normal: the front normal of the unsplit path
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/// R(n) of fill_directional_ros on a 16 x 16 grid of 25 m cells, wind 5 m/s
+/// along +x, advective coupling, for a level set phi(x, y) given at cell centres.
+template <class Phi>
+amrex::MultiFab directional_rate (Phi&& phi_of, int normal_scheme)
+{
+    using namespace amrex;
+    const int n = 16; const Real dx = 25.0;
+    const Box domain(IntVect(0, 0, 0), IntVect(n - 1, n - 1, 0));
+    RealBox rb({0.0, 0.0, 0.0}, {n * dx, n * dx, dx});
+    Geometry geom(domain, rb, CoordSys::cartesian, {0, 0, 0});
+    BoxArray ba(domain); DistributionMapping dm(ba);
+    MultiFab R(ba, dm, 1, 0), phi(ba, dm, 1, 3), wind(ba, dm, 2, 0), slopes(ba, dm, 2, 0);
+    for (MFIter mfi(phi); mfi.isValid(); ++mfi) {
+        auto p = phi.array(mfi);
+        LoopOnCpu(mfi.growntilebox(3), [&] (int i, int j, int k) { p(i, j, k) = phi_of((i + 0.5) * dx, (j + 0.5) * dx); });
+    }
+    for (MFIter mfi(wind); mfi.isValid(); ++mfi) {
+        auto w = wind.array(mfi);
+        LoopOnCpu(mfi.validbox(), [&] (int i, int j, int k) { w(i, j, k, 0) = 5.0; w(i, j, k, 1) = 0.0; });
+    }
+    slopes.setVal(0.0);
+    fill_directional_ros(R, phi, wind, slopes, geom, rothermel_state(), nullptr, false,
+                         DIRECTIONAL_SHAPE_PROJECTION, DIRECTIONAL_ELLIPSE_LW_MODEL, 8.0,
+                         DIRECTIONAL_WIND_COUPLING_ADVECTIVE, nullptr, nullptr, 0, 0, nullptr,
+                         normal_scheme, fire_levelset::LevelSetGradient{});
+    return R;
+}
+
+amrex::Real at (const amrex::MultiFab& R, int i, int j)
+{
+    for (amrex::MFIter mfi(R); mfi.isValid(); ++mfi) { return R.const_array(mfi)(i, j, 0); }
+    return 0.0;
+}
+
+/// Signed distance to the burned rectangle x <= 200 m, |y - 200| <= 100 m.
+amrex::Real rectangle (amrex::Real x, amrex::Real y)
+{
+    const amrex::Real a = x - 200.0, c = std::abs(y - 200.0) - 100.0;
+    if (a <= 0.0 && c <= 0.0) { return std::max(a, c); }
+    return std::hypot(std::max(a, amrex::Real(0.0)), std::max(c, amrex::Real(0.0)));
+}
+
+}
+
+TEST(DirectionalShape, UpwindNormalMatchesCentralOnAPlane)
+{
+    // phi linear in x and y: every difference is the same, so the two normals,
+    // and with them the rates, agree
+    auto plane = [] (amrex::Real x, amrex::Real y) { return 0.8 * x + 0.6 * y - 150.0; };
+    const amrex::MultiFab Rc = directional_rate(plane, DIRECTIONAL_NORMAL_CENTRAL);
+    const amrex::MultiFab Ru = directional_rate(plane, DIRECTIONAL_NORMAL_UPWIND);
+    for (int j = 2; j < 14; ++j) {
+        for (int i = 2; i < 14; ++i) { EXPECT_NEAR(at(Ru, i, j), at(Rc, i, j), 1e-6 * at(Rc, i, j)); }
+    }
+}
+
+TEST(DirectionalShape, UpwindNormalGivesTheFlankBesideACornerTheNoWindRate)
+{
+    // The first unburned row along the upper flank (y centre 312.5 m), in the
+    // last burned column before the head (x centre 187.5 m). Its forward x
+    // neighbour lies past the corner, so the central difference tilts the
+    // normal toward the wind and gives the cell part of the head's wind term.
+    // The Godunov one-sided x derivatives are zero there (backward 0, forward
+    // positive), so the upwind normal is along y and the rate is R0.
+    const int i = 7, j = 12;
+    const amrex::MultiFab Rc = directional_rate(rectangle, DIRECTIONAL_NORMAL_CENTRAL);
+    const amrex::MultiFab Ru = directional_rate(rectangle, DIRECTIONAL_NORMAL_UPWIND);
+    const amrex::Real R0 = rothermel_state().rc.R0;
+    EXPECT_NEAR(at(Ru, i, j), R0, 1e-6 * R0);
+    EXPECT_GT(at(Rc, i, j), 1.5 * R0);
+    // straight flank well behind the corner and the middle of the head: the same
+    EXPECT_NEAR(at(Ru, 3, j), at(Rc, 3, j), 1e-6 * R0);
+    EXPECT_NEAR(at(Ru, 8, 8), at(Rc, 8, 8), 1e-6 * at(Rc, 8, 8));
+}

@@ -524,6 +524,18 @@ struct FireParams
     // advect_levelset_directional_rk3_split() in ERF_DirectionalRos.H.
     bool              directional_split_hamiltonian = false;
 
+    // erf.fire.directional_normal: the front normal of the unsplit path (split
+    // Hamiltonian off), from which R(n) is built. "central" (0, default):
+    // central differences across the two neighbours. "upwind" (1): the Godunov
+    // one-sided derivatives (erf.fire.levelset.gradient) that the |grad phi|
+    // R(n) multiplies is built from, as WRF-Fire's tend_ls takes its normal from
+    // the same differences as its gradient. In a corner of the front the central
+    // difference reaches across to the head and gives the flank cells beside it
+    // part of the wind term, which widens the flanks; the one-sided derivatives
+    // read the flank. WRF-Fire picks the side of its WENO5 differences by the
+    // wind (fire_upwinding 7 and 9), ERF by the Godunov rule.
+    int               directional_normal = 0;
+
     // Flank rule of that ellipse, erf.fire.directional_ellipse_lw. "model" (0,
     // default) keeps the model's no-wind, no-slope rate at the flanks, so the
     // length-to-width ratio (R_h/R0 + 1)/2 is not capped. "anderson" (1) sets the
@@ -1550,6 +1562,13 @@ struct FireParams
                amrex::Abort("erf.fire.directional_wind_coupling must be \"projection\" or \"advective\"");
            }
            pp.query("directional_split_hamiltonian", directional_split_hamiltonian);
+           std::string normal_str = (directional_normal == 1) ? "upwind" : "central";
+           pp.query("directional_normal", normal_str);
+           one_of("directional_normal", normal_str, {"central", "upwind"});
+           directional_normal = (normal_str == "upwind") ? 1 : 0;
+           if (directional_normal == 1 && directional_split_hamiltonian) {
+               amrex::Abort("erf.fire.directional_normal = \"upwind\" is for the unsplit path; the split Hamiltonian forms no front normal for the wind term");
+           }
 
            std::string lw_str = (directional_ellipse_lw == 1) ? "anderson" : "model";
            pp.query("directional_ellipse_lw", lw_str);

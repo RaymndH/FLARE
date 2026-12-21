@@ -357,6 +357,42 @@ void one_sided_derivatives(const amrex::Array4<const amrex::Real>& phi,
 }
 
 /**
+ * @brief The Godunov-selected one-sided derivatives (phi_x, phi_y) of an
+ * expanding front, the components godunov_norm_grad_phi() takes the norm of.
+ * The unsplit directional path also takes its front normal from them with
+ * erf.fire.directional_normal = "upwind", as WRF-Fire's tend_ls does.
+ */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+void godunov_grad_components(const amrex::Array4<const amrex::Real>& phi,
+                             amrex::Real dx, amrex::Real dy, int i, int j, int k,
+                             const WallStencil& wall, const LevelSetGradient& grad,
+                             amrex::Real& phi_x, amrex::Real& phi_y) noexcept
+{
+    // One-sided derivatives, first order or HJ-WENO5-Z. Through a wall
+    // stencil a masked neighbour carries the centre value, so no difference
+    // crosses a wall.
+    amrex::Real dxm, dxp, dym, dyp;
+    one_sided_derivatives(phi, dx, i, j, k, 1, 0, grad, wall, dxm, dxp);
+    one_sided_derivatives(phi, dy, i, j, k, 0, 1, grad, wall, dym, dyp);
+
+    // Godunov (Osher-Sethian) choice for an expanding front, phi_t + R|grad
+    // phi| = 0 with R >= 0: the backward difference counts only where it is
+    // positive and the forward difference only where it is negative, so the
+    // update always reads the burned side. Taking whichever one-sided
+    // difference is larger in magnitude, regardless of sign, is not the
+    // Godunov scheme: wherever the profile ahead of the front is convex the
+    // downwind slope wins, the scheme becomes anti-dissipative, and the front
+    // runs ahead of R (the same defect the reinitialisation had; see
+    // ERF_Reinitialize.H).
+    const amrex::Real ax = amrex::max(dxm, amrex::Real(0.0));
+    const amrex::Real bx = amrex::min(dxp, amrex::Real(0.0));
+    const amrex::Real ay = amrex::max(dym, amrex::Real(0.0));
+    const amrex::Real by = amrex::min(dyp, amrex::Real(0.0));
+    phi_x = (ax * ax > bx * bx) ? ax : bx;
+    phi_y = (ay * ay > by * by) ? ay : by;
+}
+
+/**
  * @brief Godunov norm of the gradient, with optional terrain projection
  *
  * Computes |∇φ| with the Godunov (Osher-Sethian) selection of the one-sided
@@ -385,28 +421,8 @@ amrex::Real godunov_norm_grad_phi(const amrex::Array4<const amrex::Real>& phi,
                                    const WallStencil& wall = WallStencil{},
                                    const LevelSetGradient& grad = LevelSetGradient{}) noexcept
 {
-    // One-sided derivatives, first order or HJ-WENO5-Z. Through a wall
-    // stencil a masked neighbour carries the centre value, so no difference
-    // crosses a wall.
-    amrex::Real dxm, dxp, dym, dyp;
-    one_sided_derivatives(phi, dx, i, j, k, 1, 0, grad, wall, dxm, dxp);
-    one_sided_derivatives(phi, dy, i, j, k, 0, 1, grad, wall, dym, dyp);
-
-    // Godunov (Osher-Sethian) choice for an expanding front, phi_t + R|grad
-    // phi| = 0 with R >= 0: the backward difference counts only where it is
-    // positive and the forward difference only where it is negative, so the
-    // update always reads the burned side. Taking whichever one-sided
-    // difference is larger in magnitude, regardless of sign, is not the
-    // Godunov scheme: wherever the profile ahead of the front is convex the
-    // downwind slope wins, the scheme becomes anti-dissipative, and the front
-    // runs ahead of R (the same defect the reinitialisation had; see
-    // ERF_Reinitialize.H).
-    const amrex::Real ax = amrex::max(dxm, amrex::Real(0.0));
-    const amrex::Real bx = amrex::min(dxp, amrex::Real(0.0));
-    const amrex::Real ay = amrex::max(dym, amrex::Real(0.0));
-    const amrex::Real by = amrex::min(dyp, amrex::Real(0.0));
-    amrex::Real phi_x = (ax * ax > bx * bx) ? ax : bx;
-    amrex::Real phi_y = (ay * ay > by * by) ? ay : by;
+    amrex::Real phi_x, phi_y;
+    godunov_grad_components(phi, dx, dy, i, j, k, wall, grad, phi_x, phi_y);
 
     // Godunov norm in map coordinates
     amrex::Real grad_sq = phi_x * phi_x + phi_y * phi_y;

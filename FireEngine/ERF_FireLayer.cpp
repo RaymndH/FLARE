@@ -1530,7 +1530,7 @@ void FireLayer::advance(const FireForcing& forcing)
                                                     dir_rc ? static_cast<int>(m_d_rc_table.size()) : 0,
                                                     m_params.fuel_map.fuel_set_id(),
                                                     cell_mc.active() ? &cell_mc : nullptr,
-                                                    &m_ls_scratch);
+                                                    &m_ls_scratch, m_params.directional_normal);
                 }
             } else if (m_params.levelset_ellipse) {
                 // Huygens ellipse: the model's rate is the head rate and the

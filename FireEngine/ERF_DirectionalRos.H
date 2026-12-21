@@ -166,6 +166,10 @@ inline constexpr int DIRECTIONAL_ROS_FBP          = 4;
 /// isotropic wind and slope magnitudes are used instead.
 inline constexpr amrex::Real DIRECTIONAL_ROS_GRAD_MIN = 1.0e-12;
 
+/// Front normal of the unsplit directional path, erf.fire.directional_normal.
+inline constexpr int DIRECTIONAL_NORMAL_CENTRAL = 0;  ///< default: central differences across the two neighbours
+inline constexpr int DIRECTIONAL_NORMAL_UPWIND  = 1;  ///< "upwind": the Godunov one-sided derivatives |grad phi| is built from, as WRF-Fire's tend_ls
+
 /// Angular coupling of the wind/slope factor into the projected rate,
 /// erf.fire.directional_wind_coupling. Rothermel only; every other model
 /// ignores this and directional_ros_cell's U_mag/s_mag arguments.
@@ -404,6 +408,10 @@ amrex::Real directional_ellipse_speed(const DirectionalEllipse& d,
  * @param[in]  cell_mc  With rc_cell set, the Rothermel coefficients are read per
  *                     cell from the field built once per step from the cell's
  *                     own dead moistures, erf.fire.rothermel_cell_moisture
+ * @param[in]  normal_scheme  DIRECTIONAL_NORMAL_CENTRAL (default) or _UPWIND,
+ *                     erf.fire.directional_normal
+ * @param[in]  grad_scheme    One-sided derivative scheme, read by _UPWIND only
+ *                     (the same erf.fire.levelset.gradient |grad phi| uses)
  */
 inline void fill_directional_ros(amrex::MultiFab& R_mf,
                                  const amrex::MultiFab& phi,
@@ -421,7 +429,9 @@ inline void fill_directional_ros(amrex::MultiFab& R_mf,
                                  const RothermelComputed* rc_tbl = nullptr,
                                  int rc_tbl_size = 0,
                                  int fuel_set = 0,
-                                 const RothermelCellInputs* cell_mc = nullptr)
+                                 const RothermelCellInputs* cell_mc = nullptr,
+                                 int normal_scheme = DIRECTIONAL_NORMAL_CENTRAL,
+                                 const fire_levelset::LevelSetGradient& grad_scheme = fire_levelset::LevelSetGradient{})
 {
     const amrex::Real dx = geom.CellSize(0);
     const amrex::Real dy = geom.CellSize(1);
@@ -466,12 +476,21 @@ inline void fill_directional_ros(amrex::MultiFab& R_mf,
             const amrex::Real dzdx = slopes_arr(i, j, k, 0);
             const amrex::Real dzdy = slopes_arr(i, j, k, 1);
 
-            // Front normal from central differences; it points toward increasing
-            // phi, that is into the unburned fuel.
-            const amrex::Real dpdx = (wall.at(phi_arr, i, j, k, 1, 0)
-                                      - wall.at(phi_arr, i, j, k, -1, 0)) / (2.0 * dx);
-            const amrex::Real dpdy = (wall.at(phi_arr, i, j, k, 0, 1)
-                                      - wall.at(phi_arr, i, j, k, 0, -1)) / (2.0 * dy);
+            // Front normal; it points toward increasing phi, that is into the
+            // unburned fuel. By default from central differences. With
+            // erf.fire.directional_normal = "upwind" from the Godunov one-sided
+            // derivatives that |grad phi| itself is built from
+            // (godunov_norm_grad_phi), as WRF-Fire's tend_ls takes its normal
+            // from the same differences as its gradient: in a corner of the
+            // front a flank cell then reads the flank, not the head beside it,
+            // and is not given part of the head's wind term.
+            amrex::Real dpdx, dpdy;
+            if (normal_scheme == DIRECTIONAL_NORMAL_UPWIND) {
+                fire_levelset::godunov_grad_components(phi_arr, dx, dy, i, j, k, wall, grad_scheme, dpdx, dpdy);
+            } else {
+                dpdx = (wall.at(phi_arr, i, j, k, 1, 0) - wall.at(phi_arr, i, j, k, -1, 0)) / (2.0 * dx);
+                dpdy = (wall.at(phi_arr, i, j, k, 0, 1) - wall.at(phi_arr, i, j, k, 0, -1)) / (2.0 * dy);
+            }
             const amrex::Real grad = std::sqrt(dpdx*dpdx + dpdy*dpdy);
 
             // The cell's own Rothermel coefficients, where a fuel map and the
@@ -731,6 +750,7 @@ inline void advect_levelset_directional_rk3_split(amrex::MultiFab& phi,
  * @param[in]     ros_scale       Optional per-cell factor on the rebuilt ROS (front acceleration clock)
  * @param[in]     wind_coupling   DIRECTIONAL_WIND_COUPLING_PROJECTION (default) or _ADVECTIVE;
  *                     Rothermel-with-DIRECTIONAL_SHAPE_PROJECTION only, see directional_ros_cell()
+ * @param[in]     normal_scheme   DIRECTIONAL_NORMAL_CENTRAL (default) or _UPWIND, erf.fire.directional_normal
  */
 inline void advect_levelset_directional_rk3(amrex::MultiFab& phi,
                                             const amrex::MultiFab& wind,
@@ -752,13 +772,15 @@ inline void advect_levelset_directional_rk3(amrex::MultiFab& phi,
                                             int rc_tbl_size = 0,
                                             int fuel_set = 0,
                                             const RothermelCellInputs* cell_mc = nullptr,
-                                            fire_levelset::Scratch* scratch = nullptr)
+                                            fire_levelset::Scratch* scratch = nullptr,
+                                            int normal_scheme = DIRECTIONAL_NORMAL_CENTRAL)
 {
     fire_levelset::advect_levelset_rk3_with_fill(phi, slopes, geom, dt, eps_visc,
         [&](amrex::MultiFab& R, const amrex::MultiFab& phi_stage) {
             fill_directional_ros(R, phi_stage, wind, slopes, geom, st, nonburnable, wall_extrap, shape,
                                  ellipse_lw, ellipse_lw_max, wind_coupling,
-                                 fuel_model, rc_tbl, rc_tbl_size, fuel_set, cell_mc);
+                                 fuel_model, rc_tbl, rc_tbl_size, fuel_set, cell_mc,
+                                 normal_scheme, grad_scheme);
         }, nonburnable, wall_extrap, grad_scheme, ros_scale, scratch);
 }
 
