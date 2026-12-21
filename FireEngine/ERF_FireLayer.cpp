@@ -2756,7 +2756,8 @@ void FireLayer::rebuild_cell_rothermel_coefficients()
                                       fuel_params_table(), fuel_params_table_size(),
                                       m_params.fuel_map.fuel_set_id(), m_params.moisture_live,
                                       uniform_fuel_params(), m_params.use_wind_limit, m_params.wind_limit_mode,
-                                      m_params.use_rothermel_a_formula, m_params.wrf_bmst_compat);
+                                      m_params.use_rothermel_a_formula, m_params.wrf_bmst_compat,
+                                    m_params.use_wrf_net_fuel_load);
 }
 
 void FireLayer::fill_prescribed_ros(amrex::MultiFab& out) const
@@ -2854,7 +2855,8 @@ void FireLayer::rebuild_rothermel_table(amrex::Real m1, amrex::Real m10, amrex::
     auto h_table = build_fuel_rothermel_table(m1, m10, m100, m_params.fuel_map.fuel_set_id(), m_params.moisture_live,
                                               m_params.use_wind_limit, fuel_params_table_host().data(),
                                               m_params.wind_limit_mode,
-                                              m_params.use_rothermel_a_formula, m_params.wrf_bmst_compat);
+                                              m_params.use_rothermel_a_formula, m_params.wrf_bmst_compat,
+                                    m_params.use_wrf_net_fuel_load);
     m_d_rc_table.resize(h_table.size());
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, h_table.begin(), h_table.end(),
                      m_d_rc_table.begin());
@@ -2864,7 +2866,8 @@ RothermelComputed FireLayer::rothermel_coefficients(const FuelModelParams& fp, a
                                                     amrex::Real m10, amrex::Real m100) const
 {
     return compute_rothermel_params(fp, m1, m10, m100, m_params.use_wind_limit, m_params.wind_limit_mode,
-                                    m_params.use_rothermel_a_formula, m_params.wrf_bmst_compat);
+                                    m_params.use_rothermel_a_formula, m_params.wrf_bmst_compat,
+                                    m_params.use_wrf_net_fuel_load);
 }
 
 void FireLayer::init_ros_weight()

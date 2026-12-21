@@ -12,10 +12,11 @@ static constexpr double TOL = (sizeof(amrex::Real) == 8) ? 1e-12 : 1e-5;
 
 /**
  * @file ERF_GTestReactionVelocityFormula.cpp
- * @brief erf.fire.reaction_velocity_formula ("albini" default | "rothermel")
- *        and erf.fire.wrf_bmst_compat (bool, default false): two independent
- *        WRF-Fire-matching knobs threaded through compute_rothermel_params()
- *        and build_fuel_rothermel_table().
+ * @brief erf.fire.reaction_velocity_formula ("albini" default | "rothermel"),
+ *        erf.fire.wrf_bmst_compat (bool, default false) and
+ *        erf.fire.wrf_net_fuel_load_formula ("rothermel" default | "wrf"):
+ *        three independent WRF-Fire-matching knobs threaded through
+ *        compute_rothermel_params() and build_fuel_rothermel_table().
  */
 
 using amrex::Real;
@@ -292,5 +293,71 @@ TEST(WrfBmstCompat, PerFuelTable)
         SCOPED_TRACE(::testing::Message() << "slot " << slot);
         EXPECT_EQ(on[slot].R0, Real(0.0));
         EXPECT_EQ(off[slot].R0, Real(0.0));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// erf.fire.wrf_net_fuel_load_formula
+// ---------------------------------------------------------------------------
+
+static constexpr Real S_T_ROTHERMEL = Real(0.0555);
+
+/// w_n(wrf)/w_n(rothermel) = [w_0/(1+S_T)] / [w_0 (1-S_T)] = 1/(1-S_T^2)
+static Real net_fuel_load_ratio() { return Real(1.0) / (Real(1.0) - S_T_ROTHERMEL * S_T_ROTHERMEL); }
+
+TEST(WrfNetFuelLoad, DefaultMatchesExplicitFalse)
+{
+    const FuelModelParams fp = get_fuel_params(1, 0);
+    const RothermelComputed rc_default = compute_rothermel_params(fp, M_DEAD, M_DEAD, M_DEAD);
+    const RothermelComputed rc_off = compute_rothermel_params(fp, M_DEAD, M_DEAD, M_DEAD, true, fire_wind_limit::rothermel,
+                                                              false, false, false);
+    EXPECT_EQ(rc_default.I_R, rc_off.I_R);
+    EXPECT_EQ(rc_default.R0, rc_off.R0);
+}
+
+TEST(WrfNetFuelLoad, ScalesReactionIntensityAndR0ByExactFactor)
+{
+    // The net load enters I_R linearly and R0 is linear in I_R, while the
+    // packing ratio and bulk density use w_0 and so must not move.
+    const FuelModelParams fp = get_fuel_params(1, 0);
+    const RothermelComputed rc_rot = compute_rothermel_params(fp, M_DEAD, M_DEAD, M_DEAD, true, fire_wind_limit::rothermel,
+                                                              false, false, false);
+    const RothermelComputed rc_wrf = compute_rothermel_params(fp, M_DEAD, M_DEAD, M_DEAD, true, fire_wind_limit::rothermel,
+                                                              false, false, true);
+
+    expect_rel_close(rc_wrf.I_R, rc_rot.I_R * net_fuel_load_ratio());
+    expect_rel_close(rc_wrf.R0, rc_rot.R0 * net_fuel_load_ratio());
+    EXPECT_EQ(rc_wrf.beta, rc_rot.beta);
+    EXPECT_GT(rc_wrf.R0, rc_rot.R0);
+}
+
+TEST(WrfNetFuelLoad, IndependentOfTheOtherTwoOptions)
+{
+    const FuelModelParams fp = get_fuel_params(1, 0);
+    for (const bool a_rothermel : {false, true}) {
+        for (const bool bmst : {false, true}) {
+            SCOPED_TRACE(::testing::Message() << "Rothermel A formula " << a_rothermel << ", bmst compat " << bmst);
+            const RothermelComputed rc_rot = compute_rothermel_params(fp, M_DEAD, M_DEAD, M_DEAD, true, fire_wind_limit::rothermel,
+                                                                      a_rothermel, bmst, false);
+            const RothermelComputed rc_wrf = compute_rothermel_params(fp, M_DEAD, M_DEAD, M_DEAD, true, fire_wind_limit::rothermel,
+                                                                      a_rothermel, bmst, true);
+            expect_rel_close(rc_wrf.R0, rc_rot.R0 * net_fuel_load_ratio());
+        }
+    }
+}
+
+TEST(WrfNetFuelLoad, ReachesEveryFuelSlotOfTheTable)
+{
+    const auto rot = build_fuel_rothermel_table(M_DEAD, M_DEAD, M_DEAD, 0, -1.0, true, nullptr, fire_wind_limit::rothermel,
+                                                false, false, false);
+    const auto wrf = build_fuel_rothermel_table(M_DEAD, M_DEAD, M_DEAD, 0, -1.0, true, nullptr, fire_wind_limit::rothermel,
+                                                false, false, true);
+    for (int slot = 1; slot < FUEL_SLOT_CUSTOM_BASE; ++slot) {
+        SCOPED_TRACE(::testing::Message() << "slot " << slot);
+        if (rot[slot].R0 > Real(0.0)) {
+            expect_rel_close(wrf[slot].R0, rot[slot].R0 * net_fuel_load_ratio());
+        } else {
+            EXPECT_EQ(wrf[slot].R0, Real(0.0));
+        }
     }
 }

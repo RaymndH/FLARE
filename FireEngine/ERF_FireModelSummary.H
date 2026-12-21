@@ -74,6 +74,7 @@ inline std::vector<FireModelLine> fire_model_summary (const FireParams& fp)
     if (fp.uses_model("rothermel")) {
         add("  Rothermel reaction velocity", "reaction_velocity_formula", fp.reaction_velocity_formula);
         add("  Rothermel WRF moisture deflation", "wrf_bmst_compat", on_off(fp.wrf_bmst_compat));
+        add("  Rothermel net fuel load", "wrf_net_fuel_load_formula", fp.wrf_net_fuel_load_formula);
         if (fp.moisture_dynamic) {
             add("  Rothermel per-cell moisture", "rothermel_cell_moisture", on_off(fp.rothermel_cell_moisture));
         }

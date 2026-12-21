@@ -46,8 +46,14 @@ Anderson's short grass (:math:`\sigma = 3500`) :math:`A` is 0.209 and 0.284,
 and the no-wind rate of the Anderson models changes by -8.3 % (FM9) to +3.5 %
 (FM13), whatever the moisture (the moisture terms are common to both forms). :math:`A_\mathrm{Rothermel}` has a pole at
 :math:`\sigma = (7.27/4.774)^{10} = 67.1`; the code clamps :math:`\sigma` to at
-least 100, above it. Only :math:`A` changes: the net load stays
-:math:`w_0 (1 - S_T)`.
+least 100, above it. Only :math:`A` changes.
+
+**WRF-Fire net fuel load.** Rothermel's net load is :math:`w_n = w_0 (1 - S_T)`;
+WRF-Fire computes :math:`w_n = w_0 / (1 + S_T)`. :cpp:`erf.fire.wrf_net_fuel_load_formula = "wrf"`
+selects WRF-Fire's form (default ``"rothermel"``). With :math:`S_T = 0.0555`
+the two differ by :math:`1/(1 - S_T^2) = 1.0031`, and :math:`I_R` and
+:math:`R_0` scale by that factor; the packing ratio and bulk density keep
+:math:`w_0`.
 
 **WRF-Fire fuel load.** WRF-Fire takes its fuel load as wet mass and removes the
 water before Rothermel, :math:`w_0 \to (1 - b)\,w_0` with :math:`b = M/(1+M)`.
@@ -59,7 +65,8 @@ too, as in WRF-Fire. ERF's fuel tables are oven-dry already, so this is a
 comparison option, not a correction. It does not make ERF reproduce WRF-Fire:
 
 - ERF takes the 1-h SAV as the bed SAV; WRF-Fire a per-category value.
-- ERF uses :math:`w_0(1-S_T)` for the net load; WRF-Fire :math:`w_0/(1+S_T)`.
+- ERF uses :math:`w_0(1-S_T)` for the net load unless
+  :cpp:`erf.fire.wrf_net_fuel_load_formula = "wrf"`; WRF-Fire :math:`w_0/(1+S_T)`.
 - ERF's :math:`M` is the dead moisture only, while it deflates the whole load,
   live included; WRF-Fire's moisture average includes live fuel where there is
   some (Anderson 2, 4, 5, 7, 10 and the GR, GS, SH and TU fuels).
