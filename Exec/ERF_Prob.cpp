@@ -569,3 +569,20 @@ Problem::update_geostrophic_profile (const double& /*time*/,
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, u_geos.begin(), u_geos.end(), d_u_geos.begin());
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, v_geos.begin(), v_geos.end(), d_v_geos.begin());
 }
+
+// DEC15 (local): ERF #5647 added these hooks to ERF_UpdateSources.H, which this Problem
+// includes; FLARE uses no custom stage forcing, so they add nothing.
+void
+Problem::add_custom_scalar_sources (int /*level*/, const double& /*time*/,
+                                    const amrex::MultiFab& /*cons_state*/,
+                                    amrex::MultiFab& /*cc_src*/, const amrex::Geometry& /*geom*/)
+{}
+
+void
+Problem::add_custom_momentum_sources (int /*level*/, const double& /*time*/,
+                                      const amrex::MultiFab& /*cons_state*/,
+                                      const amrex::MultiFab& /*xvel*/, const amrex::MultiFab& /*yvel*/,
+                                      const amrex::MultiFab& /*zvel*/, amrex::MultiFab& /*xmom_src*/,
+                                      amrex::MultiFab& /*ymom_src*/, amrex::MultiFab& /*zmom_src*/,
+                                      const amrex::Geometry& /*geom*/)
+{}

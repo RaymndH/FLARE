@@ -13,6 +13,7 @@
 #include <ERF_FireBoundaryGuard.H>
 #include <ERF_FireRegionGhostFill.H>
 #include <ERF_HostFabView.H>
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <ERF_FirePlotfile.H>
@@ -121,13 +122,14 @@ void FireLayer::start_run(Real stop_time, int max_step, int steps_per_coarse_ste
     // erf.fire.ignition.polygon_time > 0 (spin-up first) or a timed
     // ignition schedule, either of which legitimately leaves the domain
     // unburned at t = 0.
-    // A run driven only by erf.fire.prescribed_heat.flux has no front at
+    // A run driven only by erf.fire.prescribed_heat has no front at
     // all, by design.
     const bool deferred_ignition =
         (m_params.ignition.has_polygon() && m_params.ignition.polygon_time > 0.0)
         || !m_params.ignition.ignition_schedule_file.empty()
         || m_params.ignition.threshold_enable
-        || (m_params.prescribed_heat.flux > 0.0);
+        || m_params.prescribed_heat.enabled()
+        || m_params.replay.enabled();          // the replay sets the front from its arrival times
     if (const MultiFab* phi = get_levelset(); phi && !deferred_ignition) {
         Real phi_min = phi->min(0);
         if (!(phi_min < 0.0_rt)) {
@@ -158,7 +160,8 @@ void FireLayer::initialize(const ERF& erf,
     const FireParams& fire_params = m_params;
     m_lev    = lev;
     m_fg     = fg;
-    m_nz = erf.Geom(lev).Domain().length(2);
+    // PARTIALZ: cells in the level's columns (a refined level may stop below the domain top)
+    m_nz = erf.boxArray(lev).minimalBox().bigEnd(2) + 1;
 
     fire_phi        = std::make_unique<MultiFab>(m_fg.ba, m_fg.dm, 1, 3);
     fire_wind_ref   = std::make_unique<MultiFab>(m_fg.ba, m_fg.dm, 2, 0);
@@ -506,6 +509,9 @@ void FireLayer::initialize(const ERF& erf,
     if (m_params.ignition.has_polygon() && m_params.ignition.polygon_time <= 0.0) {
         apply_polygon_ignition(0.0);
     }
+
+    // Fire-history replay: the arrival-time field (and the residual heat target)
+    if (m_params.replay.enabled()) { load_replay(); }
 
     // Phase 11: Load ignition schedule if specified.
     // File reading and broadcast are handled inside load_ignition_schedule().
@@ -1369,7 +1375,11 @@ void FireLayer::advance(const FireForcing& forcing)
                        << " HB=" << e.HB << " flank/head=" << e.a << " back/head=" << (e.b - e.c) << std::endl;
     }
 
-    if (m_params.propagation_method == "levelset") {
+    if (replay_active()) {
+        // --- Fire-history replay: the level-set advance is suspended and the
+        // front follows the prescribed arrival times (to the end of this step)
+        apply_replay(m_current_time + dt, m_current_time);
+    } else if (m_params.propagation_method == "levelset") {
         // --- Level-set path ---
         // CFL-based subcycling (same structure as FARSITE)
         amrex::Real time_remaining = dt;
@@ -1643,6 +1653,7 @@ void FireLayer::advance(const FireForcing& forcing)
     check_edge_guard();
 
     compute_heat_flux_and_diagnostics(dt);
+    if (replay_active() && !m_replay_t.empty()) { add_replay_residual_heat(); }
 
     // Burning structures: their release joins fire_heat_flux on their
     // footprint cells (and so the atmosphere, through the coupler's flux buffer),
@@ -2418,7 +2429,8 @@ void FireLayer::fill_fluxes(FireFluxes& fluxes)
     }
 
     if (m_params.inject_latent) {
-        compute_fire_latent_flux(*fire_latent_flux, *fire_heat_flux, M_f, h_fuel_Jkg);
+        compute_fire_latent_flux(*fire_latent_flux, *fire_heat_flux, M_f, h_fuel_Jkg,
+                                 m_params.latent_live_fraction, m_params.moisture_live);
         fluxes.latent = fire_latent_flux.get();
         if (m_params.fire_debug) {
             amrex::Print() << "[FIRE DEBUG] Latent heat flux computed. Max latent flux: "
@@ -2503,6 +2515,160 @@ void FireLayer::apply_polygon_ignition(amrex::Real t_ign)
         amrex::Print() << "[FIRE DEBUG] Polygon ignition applied from";
         for (const auto& file : m_params.ignition.polygon_files) { amrex::Print() << " '" << file << "'"; }
         amrex::Print() << " (" << m_params.ignition.polygon_type << ") at t=" << t_ign << " s\n";
+    }
+}
+
+void FireLayer::load_replay()
+{
+    const auto& rp = m_params.replay;
+    const amrex::Box dom = m_fg.geom.Domain();
+    const int nx = dom.length(0), ny = dom.length(1);
+    std::vector<float> h(static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny));
+    if (amrex::ParallelDescriptor::IOProcessor()) {
+        std::ifstream f(rp.file, std::ios::binary);
+        if (!f) { amrex::Abort("[FIRE] cannot open erf.fire.replay.file '" + rp.file + "'"); }
+        int32_t hdr[2] = {0, 0};
+        f.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
+        if (hdr[0] != nx || hdr[1] != ny) {
+            amrex::Abort("[FIRE] replay file '" + rp.file + "' is " + std::to_string(hdr[0]) + " x " + std::to_string(hdr[1])
+                         + " but the fire grid is " + std::to_string(nx) + " x " + std::to_string(ny));
+        }
+        f.read(reinterpret_cast<char*>(h.data()), static_cast<std::streamsize>(h.size() * sizeof(float)));
+        if (!f) { amrex::Abort("[FIRE] replay file '" + rp.file + "' is too short"); }
+    }
+    amrex::ParallelDescriptor::Bcast(h.data(), h.size(), amrex::ParallelDescriptor::IOProcessorNumber());
+    amrex::Gpu::DeviceVector<float> d(h.size());
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, h.begin(), h.end(), d.begin());
+    const float* dp = d.data();
+    m_replay_tign = std::make_unique<amrex::MultiFab>(m_fg.ba, m_fg.dm, 1, 0);
+    const amrex::IntVect lo = dom.smallEnd();
+    for (amrex::MFIter mfi(*m_replay_tign); mfi.isValid(); ++mfi) {
+        auto const& T = m_replay_tign->array(mfi);
+        amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+            const float v = dp[static_cast<std::size_t>(j - lo[1]) * nx + (i - lo[0])];
+            T(i, j, k) = (v == v) ? static_cast<amrex::Real>(v) : std::numeric_limits<amrex::Real>::quiet_NaN();
+        });
+    }
+    amrex::Gpu::streamSynchronize();
+    std::size_t nburn = 0; float tmin = 1e30f, tmax = -1e30f;
+    for (float v : h) { if (v == v) { ++nburn; tmin = std::min(tmin, v); tmax = std::max(tmax, v); } }
+    amrex::Print() << "[FIRE] Replay: " << nburn << " cells with an arrival time (" << tmin << " .. " << tmax
+                   << " s) of " << h.size() << ", level set suspended until t=" << rp.end_time << " s\n";
+    if (!rp.residual_file.empty()) {
+        std::vector<amrex::Real> buf;
+        if (amrex::ParallelDescriptor::IOProcessor()) {
+            std::ifstream f(rp.residual_file);
+            if (!f) { amrex::Abort("[FIRE] cannot open erf.fire.replay.residual_file '" + rp.residual_file + "'"); }
+            std::string line;
+            while (std::getline(f, line)) {
+                if (line.empty() || line[0] == '#') { continue; }
+                std::istringstream is(line); amrex::Real t, q;
+                if (is >> t >> q) { buf.push_back(t); buf.push_back(q); }
+            }
+        }
+        int n = static_cast<int>(buf.size());
+        amrex::ParallelDescriptor::Bcast(&n, 1, amrex::ParallelDescriptor::IOProcessorNumber());
+        buf.resize(n);
+        amrex::ParallelDescriptor::Bcast(buf.data(), n, amrex::ParallelDescriptor::IOProcessorNumber());
+        for (int m = 0; m + 1 < n; m += 2) { m_replay_t.push_back(buf[m]); m_replay_q.push_back(buf[m + 1]); }
+        amrex::Print() << "[FIRE] Replay residual heat: " << m_replay_t.size() << " target points, tau "
+                       << rp.residual_tau << " s\n";
+    }
+}
+
+void FireLayer::apply_replay(amrex::Real t, amrex::Real t_start)
+{
+    const amrex::Real v    = m_params.replay.phi_speed;
+    const amrex::Real dxf  = m_fg.geom.CellSize(0);
+    const amrex::Real cap  = 20.0_rt * dxf;
+    // First call of a fresh run: the cells that arrived before the start get the
+    // fuel a replay from their arrival would have left (Kochanski et al. 2023 mask
+    // the burned interior; this is the same for cells burned long before)
+    if (!m_replay_fuel_done) {
+        const bool sfire = (m_params.burnout_model == "sfire");
+        std::vector<amrex::Real> h_tau(FUEL_SLOT_COUNT, 0.0_rt);
+        for (int slot = 1; slot < FUEL_SLOT_COUNT; ++slot) { h_tau[slot] = burnout_tau_s(fuel_code_from_slot(slot)); }
+        amrex::Gpu::DeviceVector<amrex::Real> d_tau(h_tau.size());
+        amrex::Gpu::copy(amrex::Gpu::hostToDevice, h_tau.begin(), h_tau.end(), d_tau.begin());
+        const amrex::Real* tp = d_tau.data();
+        const amrex::Real tau_uni = burnout_tau_s(m_params.fuel_model_id);
+        const bool per_cell = m_has_spatial_fuel && fire_fuel_model;
+        if (!sfire) { amrex::Print() << "[FIRE] WARNING: replay pre-start depletion uses the sfire burnout table\n"; }
+        const amrex::Real before = fire_fuel_load->sum(0);
+        for (amrex::MFIter mfi(*fire_fuel_load); mfi.isValid(); ++mfi) {
+            auto const& T    = m_replay_tign->const_array(mfi);
+            auto const& fuel = fire_fuel_load->array(mfi);
+            auto const  code = per_cell ? fire_fuel_model->const_array(mfi) : amrex::Array4<amrex::Real const>();
+            amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                const amrex::Real Ti = T(i, j, k);
+                if (!(Ti == Ti) || Ti >= t_start) { return; }
+                amrex::Real tau = tau_uni;
+                if (per_cell) { int sl = fuel_slot(static_cast<int>(code(i, j, k) + 0.5_rt)); if (sl < 1) { sl = 1; } tau = tp[sl]; }
+                fuel(i, j, k) *= std::exp(-(t_start - Ti) / amrex::max(tau, 1.0_rt));
+            });
+        }
+        amrex::Gpu::streamSynchronize();
+        m_replay_fuel_done = true;
+        amrex::Print() << "[FIRE] Replay start t=" << t_start << " s: fuel of the cells burned before it depleted, load sum "
+                       << before << " -> " << fire_fuel_load->sum(0) << "\n";
+    }
+    for (amrex::MFIter mfi(*fire_phi); mfi.isValid(); ++mfi) {
+        auto const& T   = m_replay_tign->const_array(mfi);
+        auto const& phi = fire_phi->array(mfi);
+        auto const& at  = fire_arrival_time->array(mfi);
+        amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+            const amrex::Real Ti = T(i, j, k);
+            if (!(Ti == Ti)) { phi(i, j, k) = cap; return; }
+            phi(i, j, k) = amrex::max(-cap, amrex::min(cap, (Ti - t) * v));
+            if (Ti <= t && at(i, j, k) < 0.0_rt) { at(i, j, k) = amrex::max(Ti, 0.0_rt); }
+        });
+    }
+    enforce_nonburnable_phi();
+    fire_fill_boundary(*fire_phi, m_fg.geom);
+}
+
+void FireLayer::add_replay_residual_heat()
+{
+    const amrex::Real t = m_current_time;
+    const auto& tt = m_replay_t; const auto& qq = m_replay_q;
+    amrex::Real target = qq.front();
+    if (t >= tt.back()) { target = qq.back(); }
+    else if (t > tt.front()) {
+        std::size_t m = std::upper_bound(tt.begin(), tt.end(), t) - tt.begin();
+        const amrex::Real w = (t - tt[m - 1]) / amrex::max(tt[m] - tt[m - 1], 1.0e-30_rt);
+        target = qq[m - 1] + w * (qq[m] - qq[m - 1]);
+    }
+    const amrex::Real area = m_fg.geom.CellSize(0) * m_fg.geom.CellSize(1);
+    const amrex::Real fire_total = fire_heat_flux->sum(0) * area;
+    const amrex::Real deficit = amrex::max(target - fire_total, 0.0_rt);
+    const amrex::Real tau = m_params.replay.residual_tau;
+    amrex::Real wsum = 0.0_rt;
+    {
+        amrex::ReduceOps<amrex::ReduceOpSum> op; amrex::ReduceData<amrex::Real> data(op);
+        for (amrex::MFIter mfi(*fire_heat_flux); mfi.isValid(); ++mfi) {
+            auto const& T = m_replay_tign->const_array(mfi);
+            op.eval(mfi.validbox(), data, [=] AMREX_GPU_DEVICE (int i, int j, int k) -> amrex::GpuTuple<amrex::Real> {
+                const amrex::Real Ti = T(i, j, k);
+                return (Ti == Ti && Ti <= t) ? std::exp(-(t - Ti) / tau) : 0.0_rt;
+            });
+        }
+        wsum = amrex::get<0>(data.value());
+        amrex::ParallelDescriptor::ReduceRealSum(wsum);
+    }
+    if (deficit > 0.0_rt && wsum > 0.0_rt) {
+        const amrex::Real scale = deficit / (wsum * area);
+        for (amrex::MFIter mfi(*fire_heat_flux); mfi.isValid(); ++mfi) {
+            auto const& T = m_replay_tign->const_array(mfi);
+            auto const& q = fire_heat_flux->array(mfi);
+            amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                const amrex::Real Ti = T(i, j, k);
+                if (Ti == Ti && Ti <= t) { q(i, j, k) += scale * std::exp(-(t - Ti) / tau); }
+            });
+        }
+    }
+    if (m_step % 120 == 1) {
+        amrex::Print() << "[FIRE] Replay residual heat t=" << t << " s: target " << target / 1e9 << " GW, fire "
+                       << fire_total / 1e9 << " GW, added " << deficit / 1e9 << " GW\n";
     }
 }
 
@@ -2803,28 +2969,131 @@ void FireLayer::fill_prescribed_ros(amrex::MultiFab& out) const
 void FireLayer::add_prescribed_heat_flux()
 {
     const auto& ph = m_params.prescribed_heat;
-    if (ph.flux <= 0.0_rt || !fire_heat_flux) { return; }
+    if (!ph.enabled() || !fire_heat_flux) { return; }
 
     const auto prob_lo = m_fg.geom.ProbLoArray();
     const auto dx      = m_fg.geom.CellSizeArray();
-    const amrex::Real flux = ph.flux, cx = ph.cx, cy = ph.cy, radius = ph.radius;
-    const amrex::Real t0 = ph.start_time, t1 = ph.end_time, t = m_current_time;
+    const amrex::Real t = m_current_time;
 
-    for (amrex::MFIter mfi(*fire_heat_flux); mfi.isValid(); ++mfi) {
-        const amrex::Box& bx = mfi.validbox();
-        auto const& q = fire_heat_flux->array(mfi);
-        amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
-            const amrex::Real x = prob_lo[0] + (i + 0.5_rt) * dx[0];
-            const amrex::Real y = prob_lo[1] + (j + 0.5_rt) * dx[1];
-            q(i, j, k) += prescribed_heat_flux_at(flux, cx, cy, radius, t0, t1, x, y, t);
+    // Total prescribed power, logged once a minute of model time (and every step with fire_debug)
+    const bool report = m_params.fire_debug || t >= m_ph_next_print;
+    const amrex::Real before = report ? fire_heat_flux->sum(0) : 0.0_rt;
+
+    if (ph.shape == "disc") {
+        const amrex::Real flux = ph.flux, cx = ph.cx, cy = ph.cy, radius = ph.radius;
+        const amrex::Real t0 = ph.start_time, t1 = ph.end_time;
+        for (amrex::MFIter mfi(*fire_heat_flux); mfi.isValid(); ++mfi) {
+            auto const& q = fire_heat_flux->array(mfi);
+            amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                const amrex::Real x = prob_lo[0] + (i + 0.5_rt) * dx[0];
+                const amrex::Real y = prob_lo[1] + (j + 0.5_rt) * dx[1];
+                q(i, j, k) += prescribed_heat_flux_at(flux, cx, cy, radius, t0, t1, x, y, t);
+            });
+        }
+    } else if (ph.shape == "band") {
+        const amrex::Real deg = 3.14159265358979323846_rt / 180.0_rt;
+        const amrex::Real nx = std::sin(ph.direction * deg), ny = std::cos(ph.direction * deg);   // compass bearing
+        const amrex::Real flux = ph.flux, x0 = ph.x0, y0 = ph.y0, L = ph.length, D = ph.depth, U = ph.speed;
+        const amrex::Real tl = ph.tail_length, tr = ph.tail_ratio, ramp = ph.ramp_time;
+        const amrex::Real t0 = ph.start_time, t1 = ph.end_time;
+        for (amrex::MFIter mfi(*fire_heat_flux); mfi.isValid(); ++mfi) {
+            auto const& q = fire_heat_flux->array(mfi);
+            amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                const amrex::Real x = prob_lo[0] + (i + 0.5_rt) * dx[0];
+                const amrex::Real y = prob_lo[1] + (j + 0.5_rt) * dx[1];
+                q(i, j, k) += prescribed_band_flux_at(flux, x0, y0, nx, ny, L, D, U, tl, tr, ramp, t0, t1, x, y, t);
+            });
+        }
+    } else {   // file
+        if (m_ph_times.empty()) {
+            // Header: int32 nx, ny, nt, then float32 times[nt]
+            std::vector<float> tv;
+            int32_t hdr[3] = {0, 0, 0};
+            if (amrex::ParallelDescriptor::IOProcessor()) {
+                std::ifstream f(ph.file, std::ios::binary);
+                if (!f) { amrex::Abort("[FIRE] cannot open erf.fire.prescribed_heat.file '" + ph.file + "'"); }
+                f.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
+                if (!f || hdr[2] < 1) { amrex::Abort("[FIRE] prescribed_heat.file '" + ph.file + "': bad header"); }
+                tv.resize(hdr[2]);
+                f.read(reinterpret_cast<char*>(tv.data()), static_cast<std::streamsize>(tv.size() * sizeof(float)));
+                if (!f) { amrex::Abort("[FIRE] prescribed_heat.file '" + ph.file + "' is too short"); }
+            }
+            amrex::ParallelDescriptor::Bcast(hdr, 3, amrex::ParallelDescriptor::IOProcessorNumber());
+            const amrex::Box dom = m_fg.geom.Domain();
+            if (hdr[0] != dom.length(0) || hdr[1] != dom.length(1)) {
+                amrex::Abort("[FIRE] prescribed_heat.file '" + ph.file + "' is " + std::to_string(hdr[0]) + " x "
+                             + std::to_string(hdr[1]) + " but the fire grid is " + std::to_string(dom.length(0))
+                             + " x " + std::to_string(dom.length(1)));
+            }
+            tv.resize(hdr[2]);
+            amrex::ParallelDescriptor::Bcast(tv.data(), tv.size(), amrex::ParallelDescriptor::IOProcessorNumber());
+            for (std::size_t n = 1; n < tv.size(); ++n) {
+                if (!(tv[n] > tv[n - 1])) { amrex::Abort("[FIRE] prescribed_heat.file times must increase"); }
+            }
+            m_ph_times.assign(tv.begin(), tv.end());
+            m_ph_lo = std::make_unique<amrex::MultiFab>(m_fg.ba, m_fg.dm, 1, 0);
+            m_ph_hi = std::make_unique<amrex::MultiFab>(m_fg.ba, m_fg.dm, 1, 0);
+            amrex::Print() << "[FIRE] Prescribed heat maps: " << tv.size() << " maps of " << hdr[0] << " x " << hdr[1]
+                           << " from t=" << tv.front() << " to " << tv.back() << " s, scale " << ph.scale << "\n";
+        }
+        const int nt = static_cast<int>(m_ph_times.size());
+        if (t >= m_ph_times.front() && t <= m_ph_times.back()) {
+            int ilo = nt - 1;
+            for (int n = 0; n + 1 < nt; ++n) { if (t < m_ph_times[n + 1]) { ilo = n; break; } }
+            const int ihi = std::min(ilo + 1, nt - 1);
+            if (ilo != m_ph_ilo) {
+                if (ilo == m_ph_ihi) { std::swap(m_ph_lo, m_ph_hi); m_ph_ilo = m_ph_ihi; m_ph_ihi = -1; }
+                else                 { read_prescribed_heat_map(ilo, *m_ph_lo); m_ph_ilo = ilo; }
+            }
+            if (ihi != m_ph_ihi) { read_prescribed_heat_map(ihi, *m_ph_hi); m_ph_ihi = ihi; }
+            const amrex::Real w = (ihi > ilo) ? (t - m_ph_times[ilo]) / (m_ph_times[ihi] - m_ph_times[ilo]) : 0.0_rt;
+            const amrex::Real a = ph.scale * (1.0_rt - w), b = ph.scale * w;
+            for (amrex::MFIter mfi(*fire_heat_flux); mfi.isValid(); ++mfi) {
+                auto const& q  = fire_heat_flux->array(mfi);
+                auto const& ql = m_ph_lo->const_array(mfi);
+                auto const& qh = m_ph_hi->const_array(mfi);
+                amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+                    q(i, j, k) += a * ql(i, j, k) + b * qh(i, j, k);
+                });
+            }
+        }
+    }
+
+    if (report) {
+        const amrex::Real P = (fire_heat_flux->sum(0) - before) * dx[0] * dx[1];
+        amrex::Print() << "[FIRE] Prescribed heat (" << ph.shape << ") at t=" << t << " s: " << P / 1.0e9 << " GW\n";
+        m_ph_next_print = t + 60.0_rt;
+    }
+}
+
+void FireLayer::read_prescribed_heat_map(int n, amrex::MultiFab& out) const
+{
+    const auto& ph = m_params.prescribed_heat;
+    const amrex::Box dom = m_fg.geom.Domain();
+    const int nx = dom.length(0), ny = dom.length(1), nt = static_cast<int>(m_ph_times.size());
+    std::vector<float> h(static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny));
+    if (amrex::ParallelDescriptor::IOProcessor()) {
+        std::ifstream f(ph.file, std::ios::binary);
+        if (!f) { amrex::Abort("[FIRE] cannot open erf.fire.prescribed_heat.file '" + ph.file + "'"); }
+        const std::streamoff off = static_cast<std::streamoff>(3 * sizeof(int32_t) + nt * sizeof(float))
+                                 + static_cast<std::streamoff>(n) * static_cast<std::streamoff>(h.size() * sizeof(float));
+        f.seekg(off);
+        f.read(reinterpret_cast<char*>(h.data()), static_cast<std::streamsize>(h.size() * sizeof(float)));
+        if (!f) { amrex::Abort("[FIRE] prescribed_heat.file '" + ph.file + "' is too short for map " + std::to_string(n)); }
+    }
+    amrex::ParallelDescriptor::Bcast(h.data(), h.size(), amrex::ParallelDescriptor::IOProcessorNumber());
+    amrex::Gpu::DeviceVector<float> d(h.size());
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, h.begin(), h.end(), d.begin());
+    const float* dp = d.data();
+    const amrex::IntVect lo = dom.smallEnd();
+    for (amrex::MFIter mfi(out); mfi.isValid(); ++mfi) {
+        auto const& Q = out.array(mfi);
+        amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept {
+            const float v = dp[static_cast<std::size_t>(j - lo[1]) * nx + (i - lo[0])];
+            Q(i, j, k) = (v == v) ? static_cast<amrex::Real>(v) : 0.0_rt;
         });
     }
-    if (m_params.fire_debug) {
-        const bool on = prescribed_heat_flux_at(flux, cx, cy, radius, t0, t1, cx, cy, t) > 0.0_rt;
-        amrex::Print() << "[FIRE DEBUG] Prescribed heat flux " << (on ? "on" : "off") << " at t=" << t
-                       << " s: " << flux << " W/m2 over radius " << radius << " m at ("
-                       << cx << ", " << cy << ")\n";
-    }
+    amrex::Gpu::streamSynchronize();
 }
 
 void FireLayer::rebuild_behave_table(amrex::Real m1, amrex::Real m10, amrex::Real m100,

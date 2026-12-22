@@ -125,6 +125,9 @@ struct FireParams
     //                            precipitation and moisture_dynamic
     std::string       precip_source       = "uniform";
     amrex::Real       moisture_live       = 0.60;        ///< Live fuel moisture [fraction]
+    /// erf.fire.latent_live_fraction (2026-12-11): share of the burnt dry fuel that is live (crown foliage), whose
+    /// water (moisture_live + 0.56 combustion water per kg dry fuel) joins the latent flux; 0 = dead fuel only (default)
+    amrex::Real       latent_live_fraction = 0.0;
     // How the live classes move when moisture_dynamic is on:
     //   "legacy" (default) — the dead-fuel time-lag update with the 100-h lag,
     //                        bounded to [0.30, 2.50]; its dead-range clamp
@@ -763,17 +766,68 @@ struct FireParams
         std::vector<amrex::Real> by_fuel; ///< Flat list of fuel code, R_base pairs; needs fuel_map.file
     } prescribed;
 
-    // Prescribed surface heat flux over a disc, added to fire_heat_flux whatever
-    // the fuel and the front, and injected by the coupling like fire heat. Off
-    // unless flux > 0. For plume verification; see ERF_PrescribedFire.H.
+    // Prescribed surface heat flux, added to fire_heat_flux whatever the fuel
+    // and the front, and injected by the coupling like fire heat (so the latent
+    // flux and the smoke follow it). For plume verification and forced burns;
+    // see ERF_PrescribedFire.H. Off unless selected.
+    //   shape = disc (default): flux over a fixed disc (center, radius); on if flux > 0.
+    //   shape = band: a straight band leaving a start line through `origin` at
+    //           start_time, moving toward compass bearing `direction` (deg,
+    //           0 = +y/north, 90 = +x/east) at `speed`, `length` long along its
+    //           edge, flux over the `depth` behind the edge, then an optional
+    //           exponential tail (tail_length, tail_ratio); on if flux > 0.
+    //   shape = file: flux maps on the fire grid read from `file` (header int32
+    //           nx, ny, nt; float32 times[nt] in s; then nt float32 maps of
+    //           nx*ny in W/m2, x fastest; NaN = 0), linearly interpolated in
+    //           time, zero before the first and after the last time, times
+    //           `scale`; on if file is given.
     struct PrescribedHeatParams {
-        amrex::Real flux       = 0.0;   ///< Flux inside the disc [W/m2]; 0 = off
+        std::string shape      = "disc"; ///< disc | band | file
+        amrex::Real flux       = 0.0;   ///< Flux inside the disc / band flaming zone [W/m2]; 0 = off
         amrex::Real cx         = 0.0;   ///< Disc centre [m]
         amrex::Real cy         = 0.0;
         amrex::Real radius     = 0.0;   ///< Disc radius [m]
-        amrex::Real start_time = 0.0;   ///< Switch-on time [s]
+        amrex::Real start_time = 0.0;   ///< Switch-on time (band: edge leaves the start line) [s]
         amrex::Real end_time   = -1.0;  ///< Switch-off time [s]; negative = never
+        // band
+        amrex::Real x0         = 0.0;   ///< Point on the start line, centre of the band [m]
+        amrex::Real y0         = 0.0;
+        amrex::Real direction  = 90.0;  ///< Compass bearing the band moves toward [deg]
+        amrex::Real length     = 0.0;   ///< Band length along its edge [m]
+        amrex::Real depth      = 0.0;   ///< Flaming-zone depth behind the edge [m]
+        amrex::Real speed      = 0.0;   ///< Edge speed [m/s]
+        amrex::Real tail_length = 0.0;  ///< e-folding length of the tail [m]; 0 = no tail
+        amrex::Real tail_ratio = 0.0;   ///< Tail flux at the back of the flaming zone / flux [-]
+        amrex::Real ramp_time  = 0.0;   ///< Ramp-up time from start_time [s]; 0 = none
+        // file
+        std::string file;               ///< Gridded flux maps (see above)
+        amrex::Real scale      = 1.0;   ///< Multiplier on the file's maps [-]
+        bool enabled() const { return shape == "file" ? !file.empty() : flux > 0.0; }
     } prescribed_heat;
+
+    // Fire-history replay (Kondratenko et al. 2011; Mandel et al. 2012;
+    // Kochanski et al. 2023): until replay.end_time the level-set advance is
+    // suspended and the front is set from a prescribed arrival-time field,
+    // phi = (T_i - t) * phi_speed, so the fire is where the history says and
+    // its heat follows from the normal fuel burnout of each cell from its
+    // arrival time. Cells that arrived before the run start get the fuel a
+    // replay from their arrival would have left, w0 exp(-(t0 - T_i)/tau). At
+    // end_time the level set takes over from the replayed phi.
+    // file: binary, int32 nx ny then float32 T_i [s of simulation time] for
+    // j = 0..ny-1 (j = 0 at prob_lo_y), i fastest, on the fire grid; NaN = not
+    // burned in the history.
+    // residual_file (optional, a sensitivity extension, NOT in the papers):
+    // lines "t_s total_W" of a target total heat release; while t < end_time
+    // the deficit max(target - fire heat, 0) is added over cells already
+    // burned, weighted exp(-(t - T_i)/residual_tau).
+    struct ReplayParams {
+        std::string file          = "";
+        amrex::Real end_time      = -1.0;   ///< Replay ends here [s]; < 0 = off
+        amrex::Real phi_speed     = 0.5;    ///< m/s converting T_i - t to the level set
+        std::string residual_file = "";
+        amrex::Real residual_tau  = 10800.0;///< e-folding age of the residual heat [s]
+        bool enabled () const { return !file.empty() && end_time > 0.0; }
+    } replay;
 
     // Per-structure exposure diagnostics (needs structures.enable). Each
     // connected footprint of the heightmap gets an id, and every `interval`
@@ -1108,6 +1162,14 @@ struct FireParams
            }
        }
        pp.query("moisture_live", moisture_live);
+       pp.query("latent_live_fraction", latent_live_fraction);
+       if (latent_live_fraction < 0.0 || latent_live_fraction > 1.0) {
+           amrex::Abort("erf.fire.latent_live_fraction must be in [0, 1]");
+       }
+       if (latent_live_fraction > 0.0) {
+           amrex::Print() << "[FIRE] latent flux: live fuel share " << latent_live_fraction
+                          << " at moisture_live (dry basis) added to the dead-fuel water\n";
+       }
        // a fraction of dry mass; live fuels run to 250-300 %
        if (!(moisture_live >= 0.0 && moisture_live <= 3.0)) {
            fail("erf.fire.moisture_live must be in [0, 3] (fraction of dry mass), got " + std::to_string(moisture_live));
@@ -1723,6 +1785,15 @@ struct FireParams
                }
            }
 
+           auto& rp = replay;
+           pp.query("replay.file",          rp.file);
+           pp.query("replay.end_time",      rp.end_time);
+           pp.query("replay.phi_speed",     rp.phi_speed);
+           pp.query("replay.residual_file", rp.residual_file);
+           pp.query("replay.residual_tau",  rp.residual_tau);
+           if (!rp.file.empty() && rp.end_time <= 0.0) { amrex::Abort("erf.fire.replay.file needs replay.end_time > 0"); }
+           if (rp.phi_speed <= 0.0 || rp.residual_tau <= 0.0) { amrex::Abort("erf.fire.replay.phi_speed and residual_tau must be > 0"); }
+
            auto& ph = prescribed_heat;
            pp.query("prescribed_heat.flux", ph.flux);
            pair.clear();
@@ -1733,9 +1804,37 @@ struct FireParams
            pp.query("prescribed_heat.radius",     ph.radius);
            pp.query("prescribed_heat.start_time", ph.start_time);
            pp.query("prescribed_heat.end_time",   ph.end_time);
+           pp.query("prescribed_heat.shape",      ph.shape);
+           pair.clear();
+           if (pp.queryarr("prescribed_heat.origin", pair)) {
+               if (pair.size() != 2) { amrex::Abort("erf.fire.prescribed_heat.origin needs two values: x y [m]"); }
+               ph.x0 = pair[0]; ph.y0 = pair[1];
+           }
+           pp.query("prescribed_heat.direction",   ph.direction);
+           pp.query("prescribed_heat.length",      ph.length);
+           pp.query("prescribed_heat.depth",       ph.depth);
+           pp.query("prescribed_heat.speed",       ph.speed);
+           pp.query("prescribed_heat.tail_length", ph.tail_length);
+           pp.query("prescribed_heat.tail_ratio",  ph.tail_ratio);
+           pp.query("prescribed_heat.ramp_time",   ph.ramp_time);
+           pp.query("prescribed_heat.file",        ph.file);
+           pp.query("prescribed_heat.scale",       ph.scale);
+           if (ph.shape != "disc" && ph.shape != "band" && ph.shape != "file") {
+               amrex::Abort("erf.fire.prescribed_heat.shape must be disc, band or file");
+           }
            if (ph.flux < 0.0) { amrex::Abort("erf.fire.prescribed_heat.flux must be >= 0"); }
-           if (ph.flux > 0.0 && ph.radius <= 0.0) {
+           if (ph.shape == "disc" && ph.flux > 0.0 && ph.radius <= 0.0) {
                amrex::Abort("erf.fire.prescribed_heat.flux > 0 needs prescribed_heat.radius > 0");
+           }
+           if (ph.shape == "band" && ph.flux > 0.0
+               && (ph.length <= 0.0 || ph.depth <= 0.0 || ph.speed <= 0.0)) {
+               amrex::Abort("erf.fire.prescribed_heat.shape = band needs length, depth and speed > 0");
+           }
+           if (ph.shape == "band" && (ph.tail_length < 0.0 || ph.tail_ratio < 0.0 || ph.ramp_time < 0.0)) {
+               amrex::Abort("erf.fire.prescribed_heat.tail_length, tail_ratio and ramp_time must be >= 0");
+           }
+           if (ph.shape == "file" && ph.file.empty()) {
+               amrex::Abort("erf.fire.prescribed_heat.shape = file needs prescribed_heat.file");
            }
        }
        pp.query("exposure.enable",   exposure.enable);

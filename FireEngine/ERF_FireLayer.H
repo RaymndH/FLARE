@@ -625,6 +625,11 @@ public:
      * @param t_ign Time [s] the perimeter is valid at.
      */
     void apply_polygon_ignition(amrex::Real t_ign);
+    // Fire-history replay (erf.fire.replay.*), see ERF_FireParams.H
+    void load_replay();
+    void apply_replay(amrex::Real t, amrex::Real t_start);
+    void add_replay_residual_heat();
+    bool replay_active() const { return m_replay_tign && m_current_time < m_params.replay.end_time; }
 
     /**
      * @brief Burnout e-folding time of a fuel model for erf.fire.burnout_model = sfire.
@@ -898,6 +903,14 @@ private:
     std::unique_ptr<amrex::MultiFab>         m_Q_sens_fire;           // sensible [W/m²], CFBM partition only
     amrex::Real                              m_f_dry_prev = 1.0;      // partition factor of the last fill_fluxes()
     bool                                     m_polygon_applied = false; // the timed perimeter polygon has been stamped
+    std::unique_ptr<amrex::MultiFab>         m_replay_tign;           // replay arrival time [s], NaN = not burned in the history
+    bool                                     m_replay_fuel_done = false; // pre-start fuel depletion applied (or restored from a checkpoint)
+    std::vector<amrex::Real>                 m_replay_t, m_replay_q;  // residual heat target: time [s], total [W]
+    // prescribed_heat.shape = file: map times [s], the two maps bracketing the current time and their indices
+    std::vector<amrex::Real>                 m_ph_times;
+    std::unique_ptr<amrex::MultiFab>         m_ph_lo, m_ph_hi;
+    int                                      m_ph_ilo = -1, m_ph_ihi = -1;
+    amrex::Real                              m_ph_next_print = -1.0e30;   // next model time to log the prescribed power
 
     // Open-fraction heat placement (erf.fire.heat_open_fraction): per
     // atmospheric column, the fraction of the footprint not covered by
@@ -1139,8 +1152,10 @@ public:
     /// Rate of spread for ros_model = "prescribed" (ERF_PrescribedFire.H).
     void fill_prescribed_ros(amrex::MultiFab& out) const;
 
-    /// Add erf.fire.prescribed_heat.flux to fire_heat_flux over its disc and time window.
+    /// Add erf.fire.prescribed_heat (disc, band or gridded file) to fire_heat_flux.
     void add_prescribed_heat_flux();
+    /// shape = file: read map n of prescribed_heat.file into out (IO rank reads, all ranks get it).
+    void read_prescribed_heat_map(int n, amrex::MultiFab& out) const;
 
     /// Fill fire_ros_weight from a static hybrid selector (region, fuel, structure).
     void init_ros_weight();

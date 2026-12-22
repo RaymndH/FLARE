@@ -246,8 +246,20 @@ inline std::vector<FireModelLine> fire_model_summary (const FireParams& fp)
             add("  heat through open columns", "heat_open_fraction", on_off(fp.heat_open_fraction));
         }
     }
-    if (fp.prescribed_heat.flux > 0.0) {
-        add("Prescribed heat flux [W/m2]", "prescribed_heat.flux", real_str(fp.prescribed_heat.flux));
+    if (fp.prescribed_heat.enabled()) {
+        add("Prescribed heat shape", "prescribed_heat.shape", fp.prescribed_heat.shape);
+        if (fp.prescribed_heat.shape == "file") {
+            add("  flux maps", "prescribed_heat.file", fp.prescribed_heat.file);
+            add("  scale", "prescribed_heat.scale", real_str(fp.prescribed_heat.scale));
+        } else {
+            add("  flux [W/m2]", "prescribed_heat.flux", real_str(fp.prescribed_heat.flux));
+        }
+        if (fp.prescribed_heat.shape == "band") {
+            add("  direction toward [deg]", "prescribed_heat.direction", real_str(fp.prescribed_heat.direction));
+            add("  length x depth [m]", "prescribed_heat.length/depth",
+                real_str(fp.prescribed_heat.length) + " x " + real_str(fp.prescribed_heat.depth));
+            add("  speed [m/s]", "prescribed_heat.speed", real_str(fp.prescribed_heat.speed));
+        }
     }
     add("Flame temperature (diagnostic)", "flame_temp_method", fp.flame_temp_method);
 

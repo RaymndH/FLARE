@@ -343,7 +343,9 @@ inline void compute_fire_latent_flux(
     amrex::MultiFab& Q_lat_out,
     const amrex::MultiFab& Q_sfc,
     amrex::Real M_f,
-    amrex::Real h_fuel_Jkg)
+    amrex::Real h_fuel_Jkg,
+    amrex::Real live_fraction = 0.0,
+    amrex::Real M_live = 0.0)
 {
     if (h_fuel_Jkg <= 0.0) {
         Q_lat_out.setVal(0.0);
@@ -363,7 +365,11 @@ inline void compute_fire_latent_flux(
         auto const& q_lat_a = Q_lat_out.array(mfi);
         auto const& bx = mfi.tilebox();
         amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE(const amrex::IntVect& iv) {
-            amrex::Real factor = ratio * (bmst + (1.0 - bmst) * f_water);
+            // Dead share: WRF-SFIRE's water per kg of fuel (bmst + (1 - bmst) 0.56). Live share
+            // (erf.fire.latent_live_fraction, 2026-12-11): the live fuel's water per kg DRY fuel,
+            // M_live + 0.56, since the heat flux counts dry fuel (heat_content is per dry kg)
+            amrex::Real factor = ratio * ((1.0 - live_fraction) * (bmst + (1.0 - bmst) * f_water)
+                                          + live_fraction * (M_live + f_water));
             q_lat_a(iv) = factor * q_sfc_a(iv);
         });
     }

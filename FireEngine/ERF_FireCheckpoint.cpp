@@ -164,6 +164,7 @@ void FireLayer::write_checkpoint (const std::string& checkpointname) const
 
 void FireLayer::read_checkpoint (const std::string& restart_chkfile, int search_level, int step)
 {
+    m_replay_fuel_done = true;   // the restored fuel load already carries the replay's pre-start depletion
     // The fire state is on the level the fire grid refines. The checkpoint must
     // hold it on the same level and over the same region: reading it onto another
     // grid would put every cell in the wrong place. search_level (the larger of ERF's
