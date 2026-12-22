@@ -11,8 +11,9 @@ compared on the same problems:
 
 - **Case 1**: flat ground, a uniform 5 m/s wind, the fire does not heat the air
   (uncoupled). The head of a long line fire then runs at Rothermel's head rate,
-  an exact answer. ERF's head runs at 1.169 m/s against 1.173 m/s from WRF's
-  formula (-0.4 %).
+  an exact answer. ERF's head ran at 1.169 m/s against 1.173 m/s from WRF's
+  formula (-0.4 %), measured with viscosity 0.4 and the earlier heat content
+  (17.433e6 J/kg, density 512 kg/m3); not yet rerun with the current decks.
 - **Case 2**: the same wind over a 200 m high north-south ridge, with the fire
   heating the air (coupled). WRF's default vertical damping, which UNR's namelist
   does not change, damps the vertical wind through the whole 2 km domain and
@@ -84,14 +85,14 @@ comments in the decks name the WRF entry each line reproduces.
 | Wind height | `fire_wind_height = 6.5`, log law from z0 = 0.1 m below the first level | `wind_ref_ht = 6.5`, `wind_below_first_cell = "log"`, `wind_sample_z0 = 0.1` |
 | Rothermel reaction velocity | exponent A = 1/(4.774 s^0.1 - 7.27) (Rothermel 1972) | `reaction_velocity_formula = "rothermel"` |
 | Rothermel fuel load | (1 - M/(1+M)) fgi | `wrf_bmst_compat = true` |
-| Heat content | 7496 Btu/lb (`cmbcnst` x 4.30e-4) | custom fuel 1000, `heat_content_J_kg = 17.433e6` |
-| Fuel category 1 | fgi 0.166 kg/m2, depth 0.305 m, savr 3500 /ft, Mx 0.12, density 32 lb/ft3 | custom fuel 1000 with the same values (density 512 kg/m3); mineral contents 0.0555 and 0.010 are ERF's fixed values, as WRF's |
+| Heat content | 7496.19 Btu/lb (`cmbcnst` x 4.30e-4) | custom fuel 1000, `heat_content_J_kg = 17435736.0`, which ERF's exact conversion (1/2326) turns into 7496.19 Btu/lb |
+| Fuel category 1 | fgi 0.166 kg/m2, depth 0.305 m, savr 3500 /ft, Mx 0.12, density 32 lb/ft3 | custom fuel 1000 with the same values (density 512.59 kg/m3); mineral contents 0.0555 and 0.010 are ERF's fixed values, as WRF's |
 | Fuel moisture | `fuelmc_g = 0.08` | `moisture_1hr`, `_10hr`, `_100hr = 0.08`, `moisture_dynamic = false` |
-| Sensible heat to the air | burnt mass x (1 - M/(1+M)) x `cmbcnst`; case 1 `fire_atm_feedback = 0` | `fire_atm_feedback = 0.9259` (= 1/1.08) in cases 2 and 3, 0 in case 1 |
-| Latent heat to the air | moisture and water of combustion x L_v | `inject_latent = true`: ERF's own form, scaled by the same 0.9259; not compared term by term |
+| Sensible heat to the air | burnt mass x (1 - M/(1+M)) x `cmbcnst`; case 1 `fire_atm_feedback = 0` | `heat_flux_partition = "cfbm"` (sensible flux x 1/(1+M)); `fire_atm_feedback = 1` in cases 2 and 3, 0 in case 1 |
+| Latent heat to the air | moisture and water of combustion x L_v | `inject_latent = true`: the same form, (M/(1+M) + 0.56/(1+M)) x burnt mass x L_v, not scaled |
 | Burn-out | `fuel_time = weight / 0.85`, weight 7 s | `burnout_model = "sfire"`, `burnout_time_to_efold = 0.85`, `burnout_time_s = 7` |
 | Depth of the heat release | `fire_ext_grnd = 50` m (default) | `heat_flux_alfg = 50` |
-| Level-set viscosity | `fire_viscosity = 0.4` and `fire_viscosity_bg = 0.4`, in fire cells | `levelset.eps_visc` and `eps_visc_front` = 0.4 fire cells in metres (10 m in cases 1 and 2, 2 m in case 3) |
+| Level-set viscosity | `fire_viscosity = 0.1` and `fire_viscosity_bg = 0.1`, in fire cells; UNR's published namelists use the default 0.4, so a WRF run for comparison must set 0.1 | `levelset.eps_visc` and `eps_visc_front` = 0.1 fire cells in metres (2.5 m in cases 1 and 2, 0.5 m in case 3) |
 | Level-set gradient | `fire_upwinding = 7` (cases 1, 2) / 9 (case 3) | `levelset.gradient = "weno5z"` / `"weno5z_front"` |
 | Reinitialisation | `fire_lsm_reinit` every step, one pass, the result clamped against the start-of-step field | `levelset.reinit_every = 1`, one pass (default); the clamp against the start-of-step field is ERF's default `levelset.reinit_clamp = "step_start"` |
 | Ignition | line, half-width `fire_ignition_radius1`, at `fire_ignition_start_time1` | `ignition.polygon_type = "polyline"`, `polyline_width`, `polygon_time` |

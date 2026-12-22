@@ -11,7 +11,7 @@ Exact where ERF can be: grid spacing, fire-cell size, WRF's eta levels converted
 heights, sounding (with the 305 K header line), surface (WRF isfflx = 0 through
 bulk_coeff and an imposed heat flux), diffusion, advection orders, fuel, moisture,
 ignition, wind height and its log law below the first level (z0 = 0.1 m, WRF's land
-roughness ZZLND), level-set scheme and viscosity, feedback scaled to WRF's heat,
+roughness ZZLND), level-set scheme and viscosity, WRF's split of the heat into sensible and latent,
 case 3's start-up bubble. Not exact: the domain is enlarged to the nearest multiple
 of the fire refinement (50 -> 52 cells, 125 -> 128), and ERF picks its own number of
 acoustic substeps.
@@ -64,8 +64,6 @@ def ridge_file(path, L, nx, h=200.0, xs=2000.0, xe=3000.0):   # fire_mountain_ty
         # ERF's ASCII terrain reader takes the heights with y varying fastest
         for i in range(nx):
             for j in range(nx): o.write(f'{zt(x[i]):.3f}\n')
-
-HEAT = 1.0 / 1.08   # WRF sensible heat: burnt mass x (1 - M/(1+M)) x cmbcnst; the custom fuel already carries cmbcnst
 
 TITLE = {1: 'flat ground, uniform 5 m/s wind, fire not coupled to the atmosphere',
          2: 'a 200 m north-south ridge, uniform 5 m/s wind, fire coupled to the atmosphere',
@@ -141,8 +139,8 @@ def deck(case, solver, wind=None):
               'erf.fire.custom_fuel.1000.w_1h_kg_m2 = 0.166', 'erf.fire.custom_fuel.1000.w_10h_kg_m2 = 0.0', 'erf.fire.custom_fuel.1000.w_100h_kg_m2 = 0.0',
               'erf.fire.custom_fuel.1000.w_live_herb_kg_m2 = 0.0', 'erf.fire.custom_fuel.1000.w_live_woody_kg_m2 = 0.0',
               'erf.fire.custom_fuel.1000.sav_1h_1_m = 11483.0   # savr 3500 /ft', 'erf.fire.custom_fuel.1000.depth_m = 0.305',
-              'erf.fire.custom_fuel.1000.moisture_ext = 0.12', 'erf.fire.custom_fuel.1000.heat_content_J_kg = 17.433e6   # cmbcnst; Rothermel sees 7496 Btu/lb as WRF',
-              'erf.fire.custom_fuel.1000.density_kg_m3 = 512.0', 'erf.fire.custom_fuel.1000.burnout_time_s = 7.0   # weight(1)',
+              'erf.fire.custom_fuel.1000.moisture_ext = 0.12', 'erf.fire.custom_fuel.1000.heat_content_J_kg = 17435736.0   # WRF cmbcnst 17.433e6 J/kg x WRF factor 4.30e-4 = 7496.19 Btu/lb, x 2326 (ERF exact conversion)',
+              'erf.fire.custom_fuel.1000.density_kg_m3 = 512.59   # WRF fueldens 32 lb/ft3', 'erf.fire.custom_fuel.1000.burnout_time_s = 7.0   # weight(1)',
               'erf.fire.burnout_model = "sfire"', 'erf.fire.burnout_time_to_efold = 0.85   # WRF fuel_time = weight/0.85',
               'erf.fire.heat_flux_alfg = 50.0          # WRF fire_ext_grnd default', 'erf.fire.levelset.reinit_every = 1   # WRF fire_lsm_reinit every step',
               'erf.fire.moisture_1hr = 0.08            # WRF fuelmc_g',
@@ -159,10 +157,11 @@ def deck(case, solver, wind=None):
               'erf.fire.reaction_velocity_formula = "rothermel"   # WRF: A = 1/(4.774 s^0.1 - 7.27) (Rothermel 1972)',
               'erf.fire.wrf_bmst_compat = true                   # WRF: load net of its moisture share, (1 - M/(1+M)) fgi',
               f'erf.fire.levelset.gradient = "{"weno5z" if case < 3 else "weno5z_front"}"   # WRF fire_upwinding {7 if case < 3 else 9}',
-              f'erf.fire.levelset.eps_visc = {0.4*dx/ratio:.3f}   # WRF fire_viscosity 0.4 is in fire cells (adds visc |R| dx lap phi); ERF eps is metres', f'erf.fire.levelset.eps_visc_front = {0.4*dx/ratio:.3f}   # WRF fire_viscosity_bg default 0.4 cells',
+              f'erf.fire.levelset.eps_visc = {0.1*dx/ratio:.3f}   # WRF fire_viscosity 0.1 is in fire cells (adds visc |R| dx lap phi); ERF eps is metres', f'erf.fire.levelset.eps_visc_front = {0.1*dx/ratio:.3f}   # WRF fire_viscosity_bg 0.1 cells',
               'erf.fire.coupling_type = "lagged"', 'erf.fire.inject_latent = true',
-              (f'erf.fire.fire_atm_feedback = {HEAT:.4f}   # coupled; WRF: burnt mass x (1 - M/(1+M)) x cmbcnst' if case > 1
+              ('erf.fire.fire_atm_feedback = 1.0     # coupled (WRF fire_atm_feedback = 1)' if case > 1
                else 'erf.fire.fire_atm_feedback = 0.0     # uncoupled (WRF fire_atm_feedback = 0)'),
+              'erf.fire.heat_flux_partition = "cfbm"   # WRF: sensible = burnt mass x (1 - M/(1+M)) x cmbcnst; latent from the whole burnt mass',
               'erf.fire.write_fire_stats_csv = true', f'erf.fire.fire_stats_csv_file = "fire_stats_{name}.csv"',
               f'erf.fire.plot_file = "plt_fire_{name}_"', 'erf.fire.plot_per = 60.0']
     open(os.path.join(HERE, f'inputs_{name}'), 'w').write('\n'.join(lines) + '\n')
@@ -174,4 +173,3 @@ if __name__ == '__main__':
             nm, zf = deck(c, solver); print(nm, f'first dz {zf[1]:.1f}  top dz {zf[-1]-zf[-2]:.1f}  n {len(zf)-1}')
         for w in (0.0, 2.5):
             nm, zf = deck(3, solver, w); print(nm, f'first dz {zf[1]:.1f}  top dz {zf[-1]-zf[-2]:.1f}  n {len(zf)-1}')
-    print('feedback scale', round(HEAT, 4))
