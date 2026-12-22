@@ -4,10 +4,11 @@
 #SBATCH --job-name=amrf_build
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=32
+#SBATCH --gres=gpu:rtx_pro_6000:1
 #SBATCH --mem=64G
-#SBATCH --time=03:00:00
+#SBATCH --time=00:45:00
 #SBATCH --output=/scratch/raymond/flare_amr_follow/logs/build_gpu_sp_%j.out
-# Copy of flare_dec15 (FLARE 7cab28cd5 + ERF 7ea754232 + local patches), branch fire-following-amr. No GPU needed to compile.
+# Copy of flare_dec15 (FLARE 7cab28cd5 + ERF 7ea754232 + local patches), branch fire-following-amr. GPU requested because the site hook asks for one on GPU code jobs.
 set -eu
 export TMPDIR=/scratch/raymond/tmp PATH=/scratch/raymond/cuda-12.8/bin:/usr/lib64/openmpi/bin:$PATH
 export LD_LIBRARY_PATH=/scratch/raymond/flare_current/libs_par/lib:/scratch/raymond/cuda-12.8/lib64:/usr/lib64/openmpi/lib:${LD_LIBRARY_PATH:-}
