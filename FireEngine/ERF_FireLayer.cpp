@@ -979,6 +979,17 @@ void FireLayer::advance(const FireForcing& forcing)
                                           m_params.wind_sample_ht, m_params.wind_sample_z0,
                                           m_params.wind_below_first_log,
                                           m_z0_atm ? m_z0_atm.get() : nullptr);
+        // erf.fire.finest_level_coupling: the finer levels' own wind where they cover the fire
+        if (forcing.finer_levels && !forcing.finer_levels->empty()) {
+            if (m_z0_atm || wind_open) {
+                amrex::Abort("[FIRE] erf.fire.finest_level_coupling does not support"
+                             " erf.fire.wind_sample_z0_source = surface_layer or structures.wind_open_columns yet");
+            }
+            overlay_finer_level_wind(*fire_wind_ref, *fire_wind_extract_z, *forcing.finer_levels, m_fg, z_wind,
+                                     per_fuel_ht ? m_wind_ht_cell.get() : nullptr, m_params.wind_interp,
+                                     m_params.wind_sample_ht, m_params.wind_sample_z0,
+                                     m_params.wind_below_first_log);
+        }
     }
     // the reference wind as extracted this step, before any correction
     if (m_farsite_winds) {
