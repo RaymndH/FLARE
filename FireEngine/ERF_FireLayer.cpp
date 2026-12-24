@@ -261,10 +261,9 @@ void FireLayer::initialize(const ERF& erf,
 
     // The k = 0 slabs of the level's boxes, for the fields the engine keeps per
     // atmospheric column (the coupler holds the lagged fluxes on the same layout)
-    const BoxArray& ba_atm = erf.boxArray(lev);
-    const DistributionMapping& dm_atm = erf.DistributionMap(lev);
-    BoxArray ba_atm_2d = ba_atm;
-    ba_atm_2d.coarsen(IntVect(1, 1, erf.Geom(lev).Domain().length(2)));
+    // (with erf.fire.region the fire grid has boxes and owners of its own)
+    const BoxArray ba_atm_2d = fire_column_slabs(m_fg);
+    const DistributionMapping& dm_atm = m_fg.dm;
     // The roughness of each atmospheric column, from the surface layer
     // (erf.fire.wind_sample_z0_source = surface_layer)
     if (m_params.wind_z0_from_surface_layer) {
@@ -981,14 +980,18 @@ void FireLayer::advance(const FireForcing& forcing)
                                           m_z0_atm ? m_z0_atm.get() : nullptr);
         // erf.fire.finest_level_coupling: the finer levels' own wind where they cover the fire
         if (forcing.finer_levels && !forcing.finer_levels->empty()) {
-            if (m_z0_atm || wind_open) {
+            if (wind_open) {
                 amrex::Abort("[FIRE] erf.fire.finest_level_coupling does not support"
-                             " erf.fire.wind_sample_z0_source = surface_layer or structures.wind_open_columns yet");
+                             " structures.wind_open_columns yet");
+            }
+            std::vector<const MultiFab*> level_z0;
+            if (m_z0_atm) {
+                for (const auto& level : *forcing.finer_levels) { level_z0.push_back(m_surface_layer->get_z0(level.lev)); }
             }
             overlay_finer_level_wind(*fire_wind_ref, *fire_wind_extract_z, *forcing.finer_levels, m_fg, z_wind,
                                      per_fuel_ht ? m_wind_ht_cell.get() : nullptr, m_params.wind_interp,
                                      m_params.wind_sample_ht, m_params.wind_sample_z0,
-                                     m_params.wind_below_first_log);
+                                     m_params.wind_below_first_log, level_z0, m_z0_fire.get());
         }
     }
     // the reference wind as extracted this step, before any correction
