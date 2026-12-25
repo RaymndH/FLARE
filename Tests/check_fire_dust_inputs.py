@@ -145,7 +145,7 @@ def code_keys():
     for m in re.finditer(r'\bpp_fire\.query\s*\(\s*"(plot_[A-Za-z0-9_]+)"', s):
         keys.add("erf.fire." + m.group(1))
     keys |= custom_fuel_keys()
-    s = read(os.path.join(ERF_ROOT, "Source/DataStructs/ERF_TurbStruct.H"))
+    s = read(os.path.join(ERF_ROOT, "Source/DataStructs/ERF_TurbStruct.cpp"))
     for m in re.finditer(r'query_one_or_per_level\s*\(\s*pp,\s*"([^"]+)"', s):
         k = "erf." + m.group(1)
         if in_family(k):
