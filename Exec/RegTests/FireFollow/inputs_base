@@ -1,0 +1,88 @@
+# FireFollow: a refined level that follows the fire (erf.fire.refine_margin).
+#
+# 32 x 32 x 8 cells of 50 m over 1600 x 1600 x 400 m, with the fire grid on
+# level 0 (erf.fire.anchor_level = 0, 4 x 4 fire cells of 12.5 m per cell). Level 1,
+# refined 2 x 2 x 1, starts as the box of refinement indicator box1, which lets
+# go after 1 s; from the first regrid on it is one rectangle over the burned
+# cells plus 100 m on each side, on multiples of 2 cells of level 0.
+#
+# Still air, no gravity, a prescribed rate of spread of 3 m/s from a disc at
+# (600, 700) m: the fire does not depend on the grids, so every arrival time
+# must equal that of the same fire without a second level (max_level = 0), and
+# the rectangle has to grow on all four sides. The fire heats the air of both
+# levels (one-way coupling, erf.fire.finest_level_coupling = true).
+
+geometry.prob_lo = 0.0 0.0 0.0
+geometry.prob_hi = 1600.0 1600.0 400.0
+amr.n_cell = 32 32 8
+geometry.is_periodic = 0 0 0
+amr.max_level = 1
+amr.ref_ratio_vect = 2 2 1
+amr.max_grid_size = 32
+amr.max_grid_size_z = 8
+amr.blocking_factor = 2
+amr.n_error_buf = 0
+amr.grid_eff = 1.0
+erf.coupling_type = "OneWay"
+erf.regrid_int = 5
+erf.refinement_indicators = box1
+erf.box1.max_level = 1
+erf.box1.in_box_lo = 400.0 500.0
+erf.box1.in_box_hi = 800.0 900.0
+erf.box1.end_time = 1.0
+
+xlo.type = "SlipWall"
+xhi.type = "SlipWall"
+ylo.type = "SlipWall"
+yhi.type = "SlipWall"
+zlo.type = "surface_layer"
+zhi.type = "SlipWall"
+erf.most.z0 = 0.1
+erf.most.surf_temp = 300.0
+erf.most.surf_heating_rate = 0.0
+erf.molec_diff_type = "ConstantAlpha"
+erf.dynamic_viscosity = 0.0
+erf.alpha_T = 0.0
+erf.alpha_C = 0.0
+erf.les_type = "None"
+erf.use_coriolis = false
+erf.theta_ref = 300.0
+erf.init_type = "uniform"
+erf.use_gravity = false
+erf.fixed_dt = 1.0
+erf.fixed_dt_cfl_limit = false
+erf.substepping_cfl = 0.5
+erf.v = 0
+amr.v = 0
+erf.sum_interval = -1
+erf.check_int = -1
+erf.plot_int_1 = 30
+erf.plot_file_1 = "plt_atm_"
+erf.plot_vars_1 = density theta
+max_step = 60
+stop_time = 60.0
+
+erf.fire.enable = true
+erf.fire.anchor_level = 0
+erf.fire.finest_level_coupling = true
+erf.fire.refine_margin = 100.0 100.0 100.0 100.0
+erf.fire.refine_snap = 2
+erf.fire.plot_file = "plt_fire_"
+erf.fire.plot_int = 30
+erf.fire.grid_ratio = 4
+erf.fire.wind_interp = "nearest"
+erf.fire.propagation_method = "levelset"
+erf.fire.ros_model = "prescribed"
+erf.fire.prescribed.ros = 3.0
+erf.fire.coupling_type = "lagged"
+erf.fire.fuel_model_id = 1
+erf.fire.moisture_1hr = 0.08
+erf.fire.moisture_10hr = 0.08
+erf.fire.moisture_100hr = 0.10
+erf.fire.moisture_dynamic = false
+erf.fire.use_waf = false
+erf.fire.use_terrain_wind = false
+erf.fire.ignition_x = 600.0
+erf.fire.ignition_y = 700.0
+erf.fire.ignition_r = 40.0
+erf.fire.write_fire_stats_csv = true

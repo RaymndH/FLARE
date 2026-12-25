@@ -671,6 +671,16 @@ endif()
 if(ERF_ENABLE_MPI AND NOT WIN32)
 add_test_fire_script(FireAnchorLevel          FireAnchorLevel       run_anchor_level.sh NRANKS 2)
 endif()
+# a refined level that follows the fire (erf.fire.refine_margin): the front of a run without
+# it, the margins kept at every regrid, a box that stops below the domain top, the fire
+# stepping with the finer level, and restart
+if(ERF_ENABLE_MPI AND NOT WIN32)
+add_test_fire_script(FireFollow               FireFollow            run_follow.sh NRANKS 2)
+add_test_fire_abort(FireFollow_anchor_abort   FireFollow inputs_base
+    "level 1 follows the fire" "erf.fire.anchor_level=1")
+add_test_fire_abort(FireFollow_height_abort   FireFollow inputs_base
+    "refine_top_cells must be a multiple" "erf.fire.refine_top_cells=5 max_step=6")
+endif()
 # the roughness of the fire layer's wind profiles from the surface layer per column
 # (erf.fire.wind_sample_z0_source = surface_layer) against the scalar: identical over a
 # uniform z0 equal to the scalar, and over a two-value roughness map the closed-form

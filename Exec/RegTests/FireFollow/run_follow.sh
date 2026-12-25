@@ -1,0 +1,46 @@
+#!/bin/bash
+# Run the FireFollow variants and check them.
+#
+#   [MPIRUN="mpirun -np 2"] ./run_follow.sh /path/to/erf_exec
+#   SKIP_RUN=1 ./run_follow.sh x     # only rerun the checks on existing output
+#
+# single    no second level: the reference front
+# follow    level 1 follows the fire, checkpoint at step 30
+# restart   follow restarted from step 30
+# cap       the rectangle stops 6 cells above the ground (erf.fire.refine_top_cells), checkpoint at step 30
+# cap_restart  cap restarted from step 30
+# finer_dt  the fire steps with level 1 (erf.fire.advance_with_finer_level); reference
+#           finer_ref, no second level at level 1's time step
+
+set -u
+EXE=${1:?usage: run_follow.sh /path/to/erf_exec}
+PY=${PYTHON:-python3}
+
+must_run () {   # variant [extra erf args...]
+    v=$1; shift
+    if ! ${MPIRUN:-} "$EXE" inputs_base erf.fire.plot_file="plt_fire_${v}_" erf.plot_file_1="plt_atm_${v}_" \
+        erf.fire.fire_stats_csv_file="fire_stats_${v}.csv" erf.fire.refine_log_file="refine_${v}.csv" "$@" > "run_${v}.log" 2>&1; then
+        echo "run $v failed; the end of run_${v}.log:"
+        tail -n 30 "run_${v}.log"
+        exit 1
+    fi
+}
+SINGLE="amr.max_level=0 erf.fire.finest_level_coupling=false"
+
+if [ "${SKIP_RUN:-0}" != "1" ]; then
+    rm -rf plt_fire_* plt_atm_* chk_follow* chk_cap* fire_stats_*.csv refine_*.csv run_*.log Backtrace.*
+    # the margins need a level to move: the one-level references leave them out
+    grep -v "erf.fire.refine_\|erf.refinement_indicators\|erf.box1\." inputs_base > inputs_single
+    for v in "single erf.fixed_dt=1.0" "finer_ref erf.fixed_dt=0.5 max_step=120 erf.fire.plot_int=60 erf.plot_int_1=60"; do
+        set -- $v; name=$1; shift
+        ${MPIRUN:-} "$EXE" inputs_single $SINGLE erf.fire.plot_file="plt_fire_${name}_" erf.plot_file_1="plt_atm_${name}_" \
+            erf.fire.fire_stats_csv_file="fire_stats_${name}.csv" "$@" > "run_${name}.log" 2>&1 || { tail -n 30 "run_${name}.log"; exit 1; }
+    done
+    must_run follow   erf.check_int=30 erf.check_file=chk_follow
+    must_run restart  erf.restart=chk_follow00030
+    must_run cap      erf.fire.refine_top_cells=6 erf.check_int=30 erf.check_file=chk_cap
+    must_run cap_restart erf.fire.refine_top_cells=6 erf.restart=chk_cap00030
+    must_run finer_dt erf.fire.advance_with_finer_level=true
+fi
+
+if $PY check_follow.py; then echo "ALL PASS"; else echo "SOME CHECKS FAILED"; exit 1; fi

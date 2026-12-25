@@ -1130,6 +1130,15 @@ matching start-up check of the fire grid's level stops the run: a level above
 the finest, a level that regrids, a refinement box short of the domain top, two
 separate patches, and the dust layer, which runs on level 0 only.
 
+``FireFollow`` (MPI builds, not Windows) runs ``run_follow.sh`` on two ranks: a
+fire on level 0 with a level 1 that follows it (``erf.fire.refine_margin``), in
+still air with a prescribed rate of spread, so that the front cannot depend on the
+grids. Every arrival time must equal that of the run without level 1; at every
+regrid check the refined rectangle must keep its margins from the burned cells
+and it must have grown on all four sides; with ``erf.fire.refine_top_cells`` it must
+stop at that height; both levels must be warmed; and a restart must reproduce
+the fire and atmosphere plotfiles byte for byte.
+
 ``FireStructureIgnition`` (MPI builds, not Windows) runs
 ``run_structure_ignition.sh`` on one rank: a grass fire lit against the wall
 of a house, with a second house 20 m downwind and a third 90 m further, for

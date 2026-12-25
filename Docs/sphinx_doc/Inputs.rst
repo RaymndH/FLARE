@@ -6456,6 +6456,36 @@ Master control
 |                                                | of full-height columns and run without the dust layer; a   |                                |                        |
 |                                                | level below the finest prints a warning                    |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.finest_level_coupling**             | Where finer levels cover the fire grid, read their wind    | Boolean                        | false                  |
+|                                                | and heat them too; not with coupling_type = "synchronous"  |                                |                        |
+|                                                | or heat_open_fraction. With several fire cells per column  |                                |                        |
+|                                                | of the finest level it needs wind_interp = "nearest" or    |                                |                        |
+|                                                | advance_with_finer_level                                   |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.advance_with_finer_level**          | Step the fire with the one level above its own; needs      | Boolean                        | false                  |
+|                                                | finest_level_coupling and anchor_level = amr.max_level - 1 |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.region**                            | Part of its level the fire grid covers [m]: x low, y low,  | 4 Reals                        | the whole level        |
+|                                                | x high, y high, on that level's cell faces; the fire       |                                |                        |
+|                                                | cannot leave it                                            |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.refine_margin**                     | The level above the fire grid's follows the fire: least    | 4 Reals >= 0                   | not set (off)          |
+|                                                | distance [m] from the burned cells to its x low, x high, y |                                |                        |
+|                                                | low and y high side; needs erf.regrid_int > 0,             |                                |                        |
+|                                                | finest_level_coupling, coupling_type = "lagged",           |                                |                        |
+|                                                | anchor_level = 0 and amr.max_level = 1                     |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.refine_snap**                       | Its sides sit on multiples of this many cells of the fire  | Integer >= 1                   | 4                      |
+|                                                | grid's level; a multiple of amr.blocking_factor /          |                                |                        |
+|                                                | amr.ref_ratio                                              |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.refine_top_cells**                  | Height of that level in cells from the ground; 0 is the    | Integer >= 0                   | 0                      |
+|                                                | full height; a multiple of amr.blocking_factor /           |                                |                        |
+|                                                | amr.ref_ratio in z                                         |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
+| **erf.fire.refine_log_file**                   | CSV of the rectangle and the extent of the burned area at  | String                         | fire_refinement.csv    |
+|                                                | every regrid check                                         |                                |                        |
++------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 
 
 Fuel and moisture

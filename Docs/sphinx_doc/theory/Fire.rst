@@ -125,6 +125,10 @@ into that level's source; coarser levels receive them through average-down
 and with two-way coupling its average-down replaces the heated cells under it,
 so the coupling prints a warning at start-up, with the share of the fire grid a finer
 level covers, whenever :cpp:`erf.fire.anchor_level` is not the finest level.
+With :cpp:`erf.fire.finest_level_coupling = true` the finer levels give the fire
+their wind where they cover it and take its heat, moisture and smoke, and with
+:cpp:`erf.fire.refine_margin` level 1 follows it
+(:ref:`sec:FireCoupling`).
 The fire state is checkpointed under that level's directory together with the
 level and the region's corner, and a restart that would put the fire grid on
 another level or region stops with a message.
@@ -342,6 +346,8 @@ explains what each row should show:
   average-down (and the heat lost with the fire on the coarser level), a
   restart, a restart with the MRF fire thermal excess on level 1, and the
   start-up checks of :cpp:`erf.fire.anchor_level`.
+- ``FireFollow``: a refined level that follows the fire, against the same fire
+  without it; its margins, a low rectangle, and a restart.
 
 Where each feature is exercised:
 
@@ -403,6 +409,8 @@ Where each feature is exercised:
      - ``FireBoundaryGuard``; gtest ``ERF_GTestFireBoundaryGuard``
    * - The fire grid on a refined level: region, maps to the atmosphere, front, heat budget, restart, start-up checks
      - ``FireAnchorLevel``; gtest ``ERF_GTestFireAnchorLevel``
+   * - A finer level that follows the fire: front, margins, height, heating of both levels, restart
+     - ``FireFollow``
 
 The restart of the spotting and crown-fire state is covered by the
 ``FireRestart`` case script (``Exec/RegTests/FireRestart/run_restart.sh``;

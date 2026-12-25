@@ -80,6 +80,21 @@ erf.fire.grid_ratio = 5
 # average-down replaces the heated cells under it.
 erf.fire.anchor_level = -1
 
+# A finer level over the fire, on a run with two or more levels. The fire grid stays
+# on anchor_level; where a finer level covers it, the fire reads that level's wind
+# and heats every level. region limits the fire grid to part of its level.
+erf.fire.finest_level_coupling = false
+erf.fire.advance_with_finer_level = false      # step the fire with the level above its own
+# erf.fire.region = 0.0 0.0 1000.0 1000.0      # x low, y low, x high, y high [m]; default the whole level
+
+# That finer level follows the fire: one rectangle over the burned cells and these
+# distances around them, checked every erf.regrid_int steps. Use it with
+# erf.coupling_type = "OneWay". Off unless refine_margin is given.
+# erf.fire.refine_margin = 500.0 500.0 500.0 500.0   # x low, x high, y low, y high side [m]
+# erf.fire.refine_snap = 4                     # sides on multiples of this many cells of the fire grid's level
+# erf.fire.refine_top_cells = 0                # height of the rectangle in cells, in whole blocks; 0 is the full height
+# erf.fire.refine_log_file = fire_refinement.csv
+
 # ============================================================================
 # FUEL MODEL SELECTION
 # ============================================================================

@@ -1,0 +1,49 @@
+# FireFollow
+
+A refined level that follows the fire (`erf.fire.refine_margin`). The fire grid stays on
+level 0; level 1 is made one rectangle over the burned cells plus a margin at every
+regrid, gives the fire its wind and is heated with level 0
+(`erf.fire.finest_level_coupling`). The theory is in ERF's *Fire coupling* chapter,
+"A finer level around the fire".
+
+## Deck
+
+`inputs_base`: 32 x 32 x 8 cells of 50 m, 4 x 4 fire cells of 12.5 m per column, level 1
+refined 2 x 2 x 1, one-way nesting. Still air, no gravity and a prescribed rate of spread of
+3 m/s from a disc of 40 m for 60 s, so that the front cannot depend on the grids. Level 1
+starts from a refinement indicator that ends after 1 s.
+
+## Running
+
+```
+MPIRUN="mpirun -np 2" ./run_follow.sh /path/to/erf_exec
+```
+
+| variant | what it is |
+|---|---|
+| `single` | no second level: the reference front |
+| `follow` | level 1 follows the fire; checkpoint at step 30 |
+| `restart` | `follow` restarted from step 30 |
+| `cap` | level 1 stops 6 cells above the ground (`erf.fire.refine_top_cells`); checkpoint at step 30 |
+| `cap_restart` | `cap` restarted from step 30 |
+| `finer_dt` | the fire steps with level 1 (`erf.fire.advance_with_finer_level`) |
+| `finer_ref` | no second level, at level 1's time step: the reference of `finer_dt` |
+
+## Checks
+
+| check | measured |
+|---|---|
+| arrival time of every fire cell equals the reference's (`follow`, `cap`, `finer_dt`) | largest difference 0 s, 936 cells burned |
+| at every regrid check the rectangle holds the burned cells plus the margin | smallest margin 100 m of 100 m |
+| it grows on all four sides, and most checks leave it alone | 1 change after the first in 11 checks |
+| `cap` stops at its height, `follow` reaches the domain top | 6 and 8 cells |
+| the fire warms both levels | 49.1 K on level 0, 49.8 K on level 1 |
+| fire and atmosphere plotfiles at step 60 after a restart at step 30 (`follow`, `cap`) | byte-identical |
+
+The front check is about the coupling and the regridding, not about accuracy: in real
+wind the fire of a moving level differs from that of a fixed one by the changed inflow.
+
+The `FireFollow` ctest (MPI builds, not Windows) runs the script on two ranks, in about
+30 s. Two more tests pass when the run stops: `FireFollow_anchor_abort` (the fire grid on
+level 1: only level 0 can keep its grid in a run that regrids) and
+`FireFollow_height_abort` (a height that is not a whole number of blocks).
