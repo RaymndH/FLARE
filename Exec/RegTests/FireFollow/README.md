@@ -28,6 +28,10 @@ MPIRUN="mpirun -np 2" ./run_follow.sh /path/to/erf_exec
 | `cap_restart` | `cap` restarted from step 30 |
 | `finer_dt` | the fire steps with level 1 (`erf.fire.advance_with_finer_level`) |
 | `finer_ref` | no second level, at level 1's time step: the reference of `finer_dt` |
+| `finer_moist`, `finer_restart` | `finer_dt` with `moisture_dynamic`; restarted from step 30 |
+| `late` | ignition at 20 s and no level 1 before it, `advance_with_finer_level`; checkpoint at step 30 |
+| `late_restart` | `late` restarted from step 30 |
+| `late_ref` | no second level: the reference of `late` |
 
 ## Checks
 
@@ -38,12 +42,19 @@ MPIRUN="mpirun -np 2" ./run_follow.sh /path/to/erf_exec
 | it grows on all four sides, and most checks leave it alone | 1 change after the first in 11 checks |
 | `cap` stops at its height, `follow` reaches the domain top | 6 and 8 cells |
 | the fire warms both levels | 49.1 K on level 0, 49.8 K on level 1 |
-| fire and atmosphere plotfiles at step 60 after a restart at step 30 (`follow`, `cap`) | byte-identical |
+| fire and atmosphere plotfiles at step 60 after a restart at step 30 (`follow`, `cap`, `finer_moist`, `late`) | byte-identical |
 
 The front check is about the coupling and the regridding, not about accuracy: in real
 wind the fire of a moving level differs from that of a fixed one by the changed inflow.
 
 The `FireFollow` ctest (MPI builds, not Windows) runs the script on two ranks, in about
-30 s. Two more tests pass when the run stops: `FireFollow_anchor_abort` (the fire grid on
-level 1: only level 0 can keep its grid in a run that regrids) and
-`FireFollow_height_abort` (a height that is not a whole number of blocks).
+30 s. Six more tests pass when the run stops with the expected message:
+
+| test | input that must be refused |
+|---|---|
+| `FireFollow_anchor_abort` | the fire grid on level 1: only level 0 can keep its grid in a run that regrids |
+| `FireFollow_height_abort` | a height that is not a whole number of blocks |
+| `FireFollow_regrid_abort` | no regridding |
+| `FireFollow_buffer_abort` | `amr.n_error_buf` above 0 |
+| `FireFollow_ratio_abort` | a fire cell that would straddle two columns of level 1 |
+| `FireFollow_indicator_abort` | a refinement indicator that stays on and does not form one rectangle with the fire's box |

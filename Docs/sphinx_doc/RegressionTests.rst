@@ -1137,7 +1137,9 @@ grids. Every arrival time must equal that of the run without level 1; at every
 regrid check the refined rectangle must keep its margins from the burned cells
 and it must have grown on all four sides; with ``erf.fire.refine_top_cells`` it must
 stop at that height; both levels must be warmed; and a restart must reproduce
-the fire and atmosphere plotfiles byte for byte.
+the fire and atmosphere plotfiles byte for byte. A fire lit at 20 s, with no level 1
+before it, must burn as in the run without level 1. ``FireFollow_*_abort`` pass when
+the start-up check of an input with which level 1 could not follow the fire stops the run.
 
 ``FireStructureIgnition`` (MPI builds, not Windows) runs
 ``run_structure_ignition.sh`` on one rank: a grass fire lit against the wall

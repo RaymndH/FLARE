@@ -1,0 +1,3 @@
+# the disc of inputs_base, lit at t = 20 s
+# Format: time_s  cx  cy  radius
+20  600.0  700.0  40.0

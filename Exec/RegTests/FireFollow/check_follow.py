@@ -7,8 +7,10 @@ box       at every regrid check the rectangle holds the burned area plus the mar
           it grew on all four sides during the run, and most checks leave it alone
 height    level 1 reaches the domain top in follow and stops 6 cells up in cap
 heat      the fire warmed both levels
+late      a fire lit at 20 s, with no level 1 before it, burns as without level 1 (to the
+          fire's time step), and level 1 follows it
 restart   the last fire and atmosphere plotfiles are byte-identical to the straight run's
-          (follow, cap)
+          (follow, cap, finer_moist, late)
 """
 import csv
 import glob
@@ -77,7 +79,17 @@ for v in ("follow", "cap"):
         peak.append(max(x for row in d["theta"] for c in row for x in c if x == x) - 300.0)
     check(f"heat in {v}", peak[0] > 0.1 and peak[1] > 0.1, f"largest warming {peak[0]:.2f} K on level 0, {peak[1]:.2f} K on level 1")
 
-for v, r in (("follow", "restart"), ("cap", "cap_restart")):
+a, b = arrival("late"), arrival("late_ref")
+burned = sum(1 for t in b if t > 0.0)
+extra = sum(1 for x, y in zip(a, b) if (x > 0.0) != (y > 0.0))
+worst = max((abs(x - y) for x, y in zip(a, b) if x > 0.0 and y > 0.0), default=1e9)
+check("front of late", burned > 300 and extra <= burned // 20 and worst <= 1.0,
+      f"{burned} cells burned in late_ref, {extra} in only one of the two, largest difference {worst:g} s")
+r = boxes("late")
+check("box of late", r[0]["time_s"] >= 20.0 and len(pf.level_boxes(last("atm", "late"), 1)) > 0,
+      f"first box at {r[0]['time_s']:g} s")
+
+for v, r in (("follow", "restart"), ("cap", "cap_restart"), ("finer_moist", "finer_restart"), ("late", "late_restart")):
     for kind in ("fire", "atm"):
         a, b = last(kind, v), last(kind, r)
         check(f"{kind} plotfile of {r}", a and b and a[-5:] == b[-5:] and same_data(a, b), f"{a} against {b}")

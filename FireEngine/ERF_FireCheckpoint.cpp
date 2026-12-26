@@ -399,4 +399,7 @@ void FireLayer::read_checkpoint (const std::string& restart_chkfile, int search_
     if (FireSuppression* sp = get_suppression_mut()) {
         sp->read_checkpoint(restart_chkfile, fire_lev);
     }
+    // The heat release uses the domain means of the moisture, which are not in the checkpoint: a level
+    // finer than the fire's takes its fluxes again before the first fire step (fill_fluxes)
+    if (m_params.moisture_dynamic) { update_moisture_means(); }
 }
