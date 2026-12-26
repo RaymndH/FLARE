@@ -4,8 +4,11 @@ name: Linux GCC MoorDyn
 # ERF's actuator core (Submodules/ERF), twice: built against the bundled MoorDyn stub library (no MoorDyn
 # installation needed) and against the real MoorDyn-C, installed with
 # Structures/setup_moordyn.sh. Both jobs run every unit test (the MoorDynSystem suite
-# answers from whichever library is linked), and the SubDyn-reader suite on
-# two ranks.
+# answers from whichever library is linked), the SubDyn-reader suite on
+# two ranks, and the conductor tests (ctest -L conductors), whose decks are registered with FFT
+# only and so run in no other workflow. Where a conductor test differs from its gold, the job uploads what the run wrote, laid
+# out as the gold files (Structures/Tests/collect_conductor_golds.py): once the difference is
+# explained, the artifact's files are the new golds.
 
 on:
   push:
@@ -52,6 +55,9 @@ jobs:
 
     - name: Install Dependencies
       run: Submodules/ERF/Submodules/AMReX/.github/workflows/dependencies/dependencies.sh
+
+    - name: Install numpy (conductor-test scripts)
+      run: sudo apt-get install -y --no-install-recommends python3-numpy
 
     - name: Install CCache
       run: Submodules/ERF/Submodules/AMReX/.github/workflows/dependencies/dependencies_ccache.sh
@@ -116,6 +122,32 @@ jobs:
         ctest -R "flare_parallel_tests" --output-on-failure --no-tests=error
       working-directory: ${{runner.workspace}}/ERF/build
 
+    - name: Conductor Tests
+      id: conductors
+      # Two tests of two ranks at a time. Open MPI would bind both to the same two cores.
+      env:
+        OMPI_MCA_hwloc_base_binding_policy: none
+      run: ctest -L conductors -j 4 --output-on-failure --no-tests=error
+      working-directory: ${{runner.workspace}}/ERF/build
+
+    - name: Collect Changed Conductor Golds
+      if: failure() && steps.conductors.outcome == 'failure'
+      shell: bash
+      run: |
+        echo '```' >> "$GITHUB_STEP_SUMMARY"
+        python3 Structures/Tests/collect_conductor_golds.py \
+          --build-dir "${{runner.workspace}}/ERF/build" --out "${{runner.workspace}}/conductor-golds" \
+          2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || true
+        echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload Changed Conductor Golds
+      if: failure() && steps.conductors.outcome == 'failure'
+      uses: actions/upload-artifact@v7
+      with:
+        name: conductor-golds-moordyn-stub
+        path: ${{runner.workspace}}/conductor-golds
+        if-no-files-found: ignore
+
     - name: Upload backtraces from failed tests
       if: failure()
       uses: actions/upload-artifact@v7
@@ -137,6 +169,9 @@ jobs:
 
     - name: Install Dependencies
       run: Submodules/ERF/Submodules/AMReX/.github/workflows/dependencies/dependencies.sh
+
+    - name: Install numpy (conductor-test scripts)
+      run: sudo apt-get install -y --no-install-recommends python3-numpy
 
     - name: Install CCache
       run: Submodules/ERF/Submodules/AMReX/.github/workflows/dependencies/dependencies_ccache.sh
@@ -210,6 +245,32 @@ jobs:
       run: |
         ctest -R "flare_parallel_tests" --output-on-failure --no-tests=error
       working-directory: ${{runner.workspace}}/ERF/build
+
+    - name: Conductor Tests
+      id: conductors
+      # Two tests of two ranks at a time. Open MPI would bind both to the same two cores.
+      env:
+        OMPI_MCA_hwloc_base_binding_policy: none
+      run: ctest -L conductors -j 4 --output-on-failure --no-tests=error
+      working-directory: ${{runner.workspace}}/ERF/build
+
+    - name: Collect Changed Conductor Golds
+      if: failure() && steps.conductors.outcome == 'failure'
+      shell: bash
+      run: |
+        echo '```' >> "$GITHUB_STEP_SUMMARY"
+        python3 Structures/Tests/collect_conductor_golds.py \
+          --build-dir "${{runner.workspace}}/ERF/build" --out "${{runner.workspace}}/conductor-golds" \
+          2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || true
+        echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload Changed Conductor Golds
+      if: failure() && steps.conductors.outcome == 'failure'
+      uses: actions/upload-artifact@v7
+      with:
+        name: conductor-golds-moordyn-real
+        path: ${{runner.workspace}}/conductor-golds
+        if-no-files-found: ignore
 
     - name: Upload backtraces from failed tests
       if: failure()

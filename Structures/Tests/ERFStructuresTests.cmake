@@ -15,6 +15,16 @@ set_tests_properties(CompareDataLogs_Groups
     PROCESSORS 1
     LABELS "unit;conductors")
 
+# The script that lays out what failed gold tests wrote as gold files (collect_conductor_golds.py; CI
+# uploads its output): changed files only, one plotfile for all tests that share a gold, nothing from a
+# run that stopped. Python only, no ERF run; a shell script stands in for fcompare.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND AND NOT WIN32)
+  add_test(NAME CollectConductorGolds
+           COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/Structures/Tests/tests/test_collect_conductor_golds.py")
+  set_tests_properties(CollectConductorGolds PROPERTIES LABELS "unit;conductors" TIMEOUT 60 PROCESSORS 1)
+endif()
+
 # Power-line conductors (MoorDyn-C lines): single spans, circuits, towers and transformers,
 # against golds and across restarts, and start-up checks of their inputs
 #=============================================================================
