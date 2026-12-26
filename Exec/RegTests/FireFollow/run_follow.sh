@@ -15,6 +15,8 @@
 # late      ignition at 20 s, no level 1 before it, the fire steps with level 1 once that exists;
 #           checkpoint at step 30; reference late_ref, no second level
 # late_restart  late restarted from step 30
+# three     fixed level 1, and a level 2 that changes its box inside a step of level 0, after the
+#           fire's step (at 7.5 s)
 
 set -u
 EXE=${1:?usage: run_follow.sh /path/to/erf_exec}
@@ -54,6 +56,25 @@ if [ "${SKIP_RUN:-0}" != "1" ]; then
     grep -v "erf.refinement_indicators\|erf.box1\." inputs_base > inputs_late
     ${MPIRUN:-} "$EXE" inputs_single $SINGLE $LATE erf.fire.plot_file=plt_fire_late_ref_ erf.plot_file_1=plt_atm_late_ref_ \
         erf.fire.fire_stats_csv_file=fire_stats_late_ref.csv > run_late_ref.log 2>&1 || { tail -n 30 run_late_ref.log; exit 1; }
+    { grep -v "^amr.max_level\|^amr.ref_ratio_vect" inputs_single; cat <<'EOF'
+amr.max_level = 2
+amr.ref_ratio_vect = 2 2 1 2 2 1
+erf.refinement_indicators = outer west east
+erf.outer.max_level = 1
+erf.outer.in_box_lo = 300.0 400.0
+erf.outer.in_box_hi = 900.0 1000.0
+erf.west.max_level = 2
+erf.west.in_box_lo = 400.0 500.0
+erf.west.in_box_hi = 700.0 900.0
+erf.west.end_time = 7.2
+erf.east.max_level = 2
+erf.east.in_box_lo = 500.0 500.0
+erf.east.in_box_hi = 800.0 900.0
+erf.east.start_time = 7.2
+EOF
+    } > inputs_three
+    DECK=inputs_three
+    must_run three amr.v=1
     DECK=inputs_late
     must_run late $LATE $FINER erf.check_int=30 erf.check_file=chk_late
     must_run late_restart $LATE $FINER erf.restart=chk_late00030

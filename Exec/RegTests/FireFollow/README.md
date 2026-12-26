@@ -32,6 +32,7 @@ MPIRUN="mpirun -np 2" ./run_follow.sh /path/to/erf_exec
 | `late` | ignition at 20 s and no level 1 before it, `advance_with_finer_level`; checkpoint at step 30 |
 | `late_restart` | `late` restarted from step 30 |
 | `late_ref` | no second level: the reference of `late` |
+| `three` | fixed level 1, and a level 2 that changes its box at 7.5 s, inside a step of level 0 and after the fire's step |
 
 ## Checks
 
@@ -40,6 +41,7 @@ MPIRUN="mpirun -np 2" ./run_follow.sh /path/to/erf_exec
 | arrival time of every fire cell equals the reference's (`follow`, `cap`, `finer_dt`) | largest difference 0 s, 936 cells burned |
 | at every regrid check the rectangle holds the burned cells plus the margin | smallest margin 100 m of 100 m |
 | it grows on all four sides, and most checks leave it alone | 1 change after the first in 11 checks |
+| `three`: arrival times equal `single`'s, level 2 moved, all three levels are heated | largest difference 0 s; x 400-700 m to 500-800 m; 49.12 K, 49.81 K, 50.40 K |
 | `cap` stops at its height, `follow` reaches the domain top | 6 and 8 cells |
 | the fire warms both levels | 49.1 K on level 0, 49.8 K on level 1 |
 | fire and atmosphere plotfiles at step 60 after a restart at step 30 (`follow`, `cap`, `finer_moist`, `late`) | byte-identical |
@@ -48,7 +50,7 @@ The front check is about the coupling and the regridding, not about accuracy: in
 wind the fire of a moving level differs from that of a fixed one by the changed inflow.
 
 The `FireFollow` ctest (MPI builds, not Windows) runs the script on two ranks, in about
-30 s. Six more tests pass when the run stops with the expected message:
+a minute. Six more tests pass when the run stops with the expected message:
 
 | test | input that must be refused |
 |---|---|

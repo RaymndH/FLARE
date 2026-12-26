@@ -79,6 +79,19 @@ for v in ("follow", "cap"):
         peak.append(max(x for row in d["theta"] for c in row for x in c if x == x) - 300.0)
     check(f"heat in {v}", peak[0] > 0.1 and peak[1] > 0.1, f"largest warming {peak[0]:.2f} K on level 0, {peak[1]:.2f} K on level 1")
 
+a, b = arrival("three"), arrival("single")
+worst = max((abs(x - y) for x, y in zip(a, b)), default=1e9)
+check("front of three", len(a) == len(b) and worst == 0.0, f"largest difference {worst:g} s from single")
+plt = last("atm", "three")
+b = pf.level_boxes(plt, 2)   # cells of 12.5 m: x 500 to 800 m after the move
+x0, x1 = min(q[0][0] for q in b) * 12.5, (max(q[1][0] for q in b) + 1) * 12.5
+check("box of three", (x0, x1) == (500.0, 800.0), f"level 2 on x = {x0:g} to {x1:g} m after its regrid")
+peak = []
+for lev in (0, 1, 2):
+    _, d = pf.read_fields(plt, ["theta"], lev)
+    peak.append(max(x for row in d["theta"] for c in row for x in c if x == x) - 300.0)
+check("heat in three", min(peak) > 0.1, "largest warming " + ", ".join(f"{q:.2f} K" for q in peak) + " on levels 0, 1, 2")
+
 a, b = arrival("late"), arrival("late_ref")
 burned = sum(1 for t in b if t > 0.0)
 extra = sum(1 for x, y in zip(a, b) if (x > 0.0) != (y > 0.0))
