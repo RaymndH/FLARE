@@ -66,8 +66,8 @@ erf.fire.custom_fuel.1000.w_live_woody_kg_m2 = 0.0
 erf.fire.custom_fuel.1000.sav_1h_1_m = 11483.0   # savr 3500 /ft
 erf.fire.custom_fuel.1000.depth_m = 0.305
 erf.fire.custom_fuel.1000.moisture_ext = 0.12
-erf.fire.custom_fuel.1000.heat_content_J_kg = 17.433e6   # cmbcnst; Rothermel sees 7496 Btu/lb as WRF
-erf.fire.custom_fuel.1000.density_kg_m3 = 512.0
+erf.fire.custom_fuel.1000.heat_content_J_kg = 17435736.0   # WRF cmbcnst 17.433e6 J/kg x WRF factor 4.30e-4 = 7496.19 Btu/lb, x 2326 (ERF exact conversion)
+erf.fire.custom_fuel.1000.density_kg_m3 = 512.59   # WRF fueldens 32 lb/ft3
 erf.fire.custom_fuel.1000.burnout_time_s = 7.0   # weight(1)
 erf.fire.burnout_model = "sfire"
 erf.fire.burnout_time_to_efold = 0.85   # WRF fuel_time = weight/0.85
@@ -94,11 +94,12 @@ erf.fire.ros_model = "rothermel"
 erf.fire.reaction_velocity_formula = "rothermel"   # WRF: A = 1/(4.774 s^0.1 - 7.27) (Rothermel 1972)
 erf.fire.wrf_bmst_compat = true                   # WRF: load net of its moisture share, (1 - M/(1+M)) fgi
 erf.fire.levelset.gradient = "weno5z_front"   # WRF fire_upwinding 9
-erf.fire.levelset.eps_visc = 2.000   # WRF fire_viscosity 0.4 is in fire cells (adds visc |R| dx lap phi); ERF eps is metres
-erf.fire.levelset.eps_visc_front = 2.000   # WRF fire_viscosity_bg default 0.4 cells
+erf.fire.levelset.eps_visc = 0.500   # WRF fire_viscosity 0.1 is in fire cells (adds visc |R| dx lap phi); ERF eps is metres
+erf.fire.levelset.eps_visc_front = 0.500   # WRF fire_viscosity_bg 0.1 cells
 erf.fire.coupling_type = "lagged"
 erf.fire.inject_latent = true
-erf.fire.fire_atm_feedback = 0.9259   # coupled; WRF: burnt mass x (1 - M/(1+M)) x cmbcnst
+erf.fire.fire_atm_feedback = 1.0     # coupled (WRF fire_atm_feedback = 1)
+erf.fire.heat_flux_partition = "cfbm"   # WRF: sensible = burnt mass x (1 - M/(1+M)) x cmbcnst; latent from the whole burnt mass
 erf.fire.write_fire_stats_csv = true
 erf.fire.fire_stats_csv_file = "fire_stats_case3_wind2p5_compressible.csv"
 erf.fire.plot_file = "plt_fire_case3_wind2p5_compressible_"
