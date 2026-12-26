@@ -108,12 +108,19 @@ comments in the decks name the WRF entry each line reproduces.
 ## Results so far
 
 Measured on 2026-10-11 on four ranks with the reinitialisation clamp of the time
-(`reinit_clamp = "post_advection"`; the decks now use the default `"step_start"`).
+(`reinit_clamp = "post_advection"`; the decks now use the default `"step_start"`),
+viscosity 0.4 fire cells, heat content 17.433e6 J/kg and fuel density 512 kg/m3.
 To reproduce the numbers below with the committed decks, add on the command line:
 
-- cases 1 and 2: `erf.fire.levelset.reinit_clamp=post_advection`
+- cases 1 and 2: `erf.fire.levelset.reinit_clamp=post_advection`,
+  `erf.fire.levelset.eps_visc=10`, `erf.fire.levelset.eps_visc_front=10`,
+  `erf.fire.custom_fuel.1000.heat_content_J_kg=17.433e6` and
+  `erf.fire.custom_fuel.1000.density_kg_m3=512`
 - the damped case 2 numbers: also `erf.fire.fire_atm_feedback=0` (they come from
   the case 2 deck with the fire's heat switched off)
+- the coupled case 2 numbers without damping: also `erf.rayleigh_damp_W=false`,
+  `erf.fire.heat_flux_partition=legacy` and `erf.fire.fire_atm_feedback=0.9259`,
+  the heat scaling of the earlier decks
 
 A 10 min run of `case1_anelastic` on two ranks gives the same head with either
 clamp (4-10 min: 1.1630 and 1.1629 m/s, -0.9 % of WRF's rate).
