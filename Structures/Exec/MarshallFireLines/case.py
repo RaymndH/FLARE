@@ -8,7 +8,7 @@ DIR defaults to ./run. 'prepare' copies this folder's decks and small files into
 fetches the LANDFIRE LF2016 FBFM40 window and maps it at 40 m (make_landfire_fuel_map.py; fetched again if
 the map in DIR was made from another edition or cell size), and checks that the conductor block of the deck
 and lines_meta.json are the ones fire_lines_towers.py builds from lines_config.json and osm_lines.json over
-the terrain (exit 1 if not). 'post' runs fire_lines_plot.py (the movie needs ffmpeg; skipped without it),
+the terrain (exit 1 if not). 'post' checks that lines_config.json and DIR/lines_meta.json give the lines the same damage limits, and runs fire_lines_plot.py (the movie needs ffmpeg; skipped without it),
 fire_lines_fragility.py and fire_head_distance.py. The basemap is any RGB GeoTIFF over the domain, for
 example basemap_marshall_z14.tif, which Exec/Tools/make_map_movie.py --fetch usgs writes in
 Exec/CanonicalTests/Fire/Real_Terrain/Marshall_Fire.
@@ -77,6 +77,8 @@ if a.step == "prepare":
 else:
     if not a.basemap:
         sys.exit("post needs --basemap <RGB GeoTIFF over the domain>")
+    sh(sys.executable, os.path.join(TOOLS, "fire_lines_limits.py"), os.path.join(HERE, "lines_config.json"),
+       "lines_meta.json", cwd=run)
     figs = os.path.abspath(a.figs or os.path.join(run, "figs"))
     os.makedirs(figs, exist_ok=True)
     sh(sys.executable, os.path.join(TOOLS, "fire_lines_plot.py"), CASE, run, os.path.abspath(a.basemap), figs,
