@@ -3641,8 +3641,65 @@ temperature rise per unit irradiance times the sag per kelvin, stays below
 one (about 0.14 in the test case); above one the line would sag into the
 flames, which is a physical runaway, not a numerical one.
 
+Span rating
+~~~~~~~~~~~
+
+The rating of a conductor is the largest current it can carry in the weather
+around it without passing its maximum operating temperature
+:math:`T_{\max}`. It is what a grid operator compares with the current in the
+line. A line with ``conductors.<line>.max_operating_temperature`` has its spans
+rated at every output step. Setting :math:`dT_n/dt = 0` and :math:`T_n = T_{\max}`
+in :eq:`lt-balance` and solving for the current gives
+
+.. math::
+   :label: lt-rating
+
+   I_n = \sqrt{\frac{\max\left[ q_c(T_{\max}, T_{a,n}, V_n, \phi_n) + q_r(T_{\max}, T_{s,n}) - q_s - q_{f,n},\ 0 \right]}{R(T_{\max})}} ,
+   \qquad I_k = \min_{n \in k} I_n ,
+
+with the terms of the table above and :math:`I_k` the rating of span :math:`k`
+(A). The formula is direct, with no iteration. The span takes its lowest node's
+rating because the current is the same along the line, so the node with the least net
+cooling reaches :math:`T_{\max}` first. :math:`I_n` is 0 where the air, the sun
+and the fire alone would heat the conductor to :math:`T_{\max}` or above.
+
+Five points on how to read it:
+
+* It is a steady rating: the current the conductor could carry indefinitely in
+  the weather of that instant. A conductor takes minutes to warm, so in a
+  turbulent wind the instantaneous rating varies faster than the conductor's
+  temperature can follow. The lowest of many nodes in a gusty wind also lies below
+  the rating in the mean wind. Average before comparing with an operator's rating.
+* The surroundings temperature :math:`T_{s,n}` stays at the first step's air
+  temperature. If the ambient air has warmed since then, the rating is too high:
+  after 30 K of warming (10 to 40 °C, no sun) by 2 to 6 % at 100 °C with
+  emissivity 0.5, and by 4 to 14 % at 75 °C with emissivity 0.8, most in calm
+  air. Sun raises the error further. If the air has cooled, the rating is too low.
+* :math:`T_{\max}` is the utility's operating limit, which is set by clearance
+  and long-term loss of strength. Sag follows the span's mean temperature, so for
+  clearance the lowest node's rating is on the safe side. :math:`T_{\max}` is not
+  the temperature at which the conductor is damaged.
+* The rating does not use the line's own ``current``, and nothing in the run
+  depends on it.
+* A line that has let go (``failure_break``) is still rated: the rating does not
+  know about releases, which ``breaks.dat`` lists.
+
+The log also holds the rating with :math:`q_{f,n} = 0`, so the two columns show
+what the fire's radiation takes from the line. Both use the air temperature at the
+node: when the fire heats the air (coupling lagged or synchronous), the plume's
+warm air lowers both, and its wind changes both.
+
 Outputs and restart
 ~~~~~~~~~~~~~~~~~~~
+
+``<diagnostics_dir>/conductor_rating.dat``, for the lines with a
+``max_operating_temperature``, has one row per span and output step: the time,
+the line and span, :math:`T_{\max}`, the rating, the node that sets it, that
+node's air temperature, wind speed, wind angle and fire irradiance, the rating
+without the fire's radiation and the node that sets that one. Rows follow
+``conductors.diagnostics_int``. Nodes are numbered from 0 over all the line's nodes. The ratings have no state, so the checkpoint
+does not hold them; a restarted run continues the file, or removes it when it
+rates no line.
 
 ``<diagnostics_dir>/conductor_temperature.dat`` has one row per span and
 output step: the time, the line and span, the mean temperature, the hottest
@@ -3736,16 +3793,33 @@ Verification of the thermal model
        fire cells and node positions (:math:`10^{-6}`), the temperatures with its
        own IEEE 738 terms (hottest node and span mean, :math:`10^{-3}` K), the
        reference temperature, the strain of every row and the final sag from the
-       stub's elastic parabola (:math:`10^{-4}` m). One level;
+       stub's elastic parabola (:math:`10^{-4}` m), and the span's rating with
+       and without the fire's radiation in every row (:math:`10^{-2}` A). One level;
        the lines on a level-1 patch with the fire on level 0; the fire on a
        level-1 patch with the lines on level 0. The first step sees no fire
        except when the fire is on the coarser level.
    * - ``Conductors_FireHeating_Restart`` (CTest, stub)
-     - A checkpoint at 10 s: the temperature log and the span's log equal the
-       uninterrupted run's.
+     - A checkpoint at 10 s: the temperature log, the rating log and the span's log
+       equal the uninterrupted run's.
    * - ``LineThermal.TheConductorRadiatesToItsSurroundingsNotToThePlume``
      - Plume air at 500 °C with surroundings at 26.7 °C: the heat gain and a
        step against the independent calculation.
+   * - ``LineThermal.TheRatingMatchesTheIndependentCalculation``
+     - :eq:`lt-rating` against the independent terms (:math:`10^{-8}` A): IEEE Std
+       738-2023's 1025 A sample rating (4.6.1), wind across, along and at 30°,
+       sun and elevation, a fire, plume air; 0 where the weather alone overheats
+       the conductor.
+   * - ``LineThermal.TheRatingAsTheLinesCurrentGivesTheLimitBack``
+     - A line that carries its rating has :math:`T_{\max}` as its steady
+       temperature with the surroundings at the air's temperature (:math:`10^{-8}` K), over 288 combinations of limit, weather
+       and fire (those with a rating above 0).
+   * - ``LineThermal.ASpanTakesItsWorstNodesRatingAndTheLogHoldsIt``
+     - A two-span line in a wind that differs by node: each span takes its lowest
+       node's rating, a fire moves it, and the log's rows agree.
+   * - ``LineThermal.OnlyTheLinesWithALimitAreRated``
+     - Of two lines the one without a limit has no rows in the log.
+   * - ``Conductors_Rating_NeedsModelAbort``, ``Conductors_Rating_RangeAbort`` (CTests)
+     - A rating without the thermal model, and a limit out of range, stop at start-up.
    * - ``LineThermal.APeriodicSourceIsSeenAcrossTheSeam``,
        ``LineThermal.TheWindsAngleToTheSpanAndTheReferenceTemperatureAreUsed``
      - The nearest image across a periodic boundary; a wind along and across

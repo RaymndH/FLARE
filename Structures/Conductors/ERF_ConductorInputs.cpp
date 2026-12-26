@@ -559,12 +559,13 @@ std::string ConductorInputs::validate_settings (const ConductorInputs& in)
     // the logs the run writes itself in diagnostics_dir, the towers' frame logs among them: no line's log may take
     // their names (the paths compared after lexical normalisation, so that conductors/./towers is conductors/towers)
     // failures: the capacities' first-failure log (ERF_Capacities.H), reserved whether or not a capacity is given;
-    // conductor_temperature: the thermal model's log (ERF_LineThermal.H), reserved whether or not it is selected, and
+    // conductor_temperature: the thermal model's log (ERF_LineThermal.H), reserved whether or not it is selected;
+    // conductor_rating: its span ratings (likewise reserved), and
     // tower_temperature with tower_<tower>_member_temperature per frame tower: the towers' heating logs (ERF_TowerThermal.H), likewise
     // breaks: the releases' log (ERF_LineBreaks.H), reserved whether or not failure_break is set;
     // tower_failures: the failed towers' log (ERF_TowerFailures.H), likewise;
     std::vector<std::string> own{"total_load", "separation", "transformers", "ground", "failures", "breaks", "tower_failures", "conductor_temperature",
-                                 "tower_temperature"};
+                                 "conductor_rating", "tower_temperature"};
     bool towers = false, moving = false;
     for (const LineInputs& s : in.lines) {
         const erf_towers::TowerType* type = in.tower_type(s);

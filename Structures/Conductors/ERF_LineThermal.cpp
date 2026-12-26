@@ -160,6 +160,15 @@ double steady_temperature (const LineThermalProps& p, const ThermalSettings& s, 
                              ": the steady temperature");
 }
 
+double steady_rating (const LineThermalProps& p, const ThermalSettings& s, double T_max, double T_a, double T_s, double V,
+                      double phi, double E_fire)
+{
+    LineThermalProps idle = p;
+    idle.current = 0.0;
+    const double q_net = -heat_gain(idle, s, T_max, T_a, T_s, V, phi, E_fire);   // q_c + q_r - q_s - q_f
+    return (q_net > 0.0) ? std::sqrt(q_net / p.resistance_at(T_max)) : 0.0;
+}
+
 double implicit_step (const LineThermalProps& p, const ThermalSettings& s, double T_old, double dt,
                       double T_a, double T_s, double V, double phi, double E_fire, const std::string& where)
 {
@@ -326,9 +335,12 @@ std::string LineThermal::check (const ThermalSettings& s, const std::string& lin
     if (!(in_range(rt[0], -50.0, 500.0) && in_range(rt[1], -50.0, 500.0) && rt[1] > rt[0])) {
         return k + "resistance_temperatures must be two increasing values in [-50, 500] C";
     }
-    if (p.current > 0.0) {
+    if (p.max_operating_temperature_given && !in_range(p.max_operating_temperature, 0.0, 300.0)) {
+        return k + "max_operating_temperature must be in [0, 300] C (the conductor temperature the span ratings are for)";
+    }
+    if (p.current > 0.0 || p.max_operating_temperature_given) {
         if (!(std::isfinite(p.resistance[0]) && p.resistance[0] > 0.0 && std::isfinite(p.resistance[1]) && p.resistance[1] > 0.0)) {
-            return k + "resistance must be two positive values (ohm/m at the two resistance_temperatures; needed with a current)";
+            return k + "resistance must be two positive values (ohm/m at the two resistance_temperatures; needed with a current or a max_operating_temperature)";
         }
         // the line through them stays positive over every temperature the solver looks at
         if (!(p.resistance_at(T_floor) > 0.0 && p.resistance_at(T_ceiling) > 0.0)) {
@@ -398,8 +410,9 @@ std::vector<LineThermalProps> read_props (const std::vector<std::string>& names,
             if (tv.size() != 2) { Abort(k + "resistance_temperatures needs two values (C)"); }
             p.resistance_temperatures = {{tv[0], tv[1]}};
         }
-        if (r_given && !(p.current > 0.0)) {
-            Print() << "conductors: " << k << "resistance is not used: the line carries no current\n";
+        p.max_operating_temperature_given = pl.query("max_operating_temperature", p.max_operating_temperature) != 0;
+        if (r_given && !(p.current > 0.0) && !p.max_operating_temperature_given) {
+            Print() << "conductors: " << k << "resistance is not used: the line carries no current and has no max_operating_temperature\n";
         }
     }
     return v;
@@ -508,7 +521,10 @@ void LineThermal::advance (double time, double dt, std::vector<std::unique_ptr<C
     }
     m_started = true;
     set_lengths(lines);
-    if (fresh || write_row) { write_log(time + dt, lines, fresh && !m_restored); }
+    if (fresh || write_row) {
+        write_log(time + dt, lines, fresh && !m_restored);
+        if (rates()) { write_rating_log(time + dt, lines, fresh && !m_restored); }
+    }
 }
 
 void LineThermal::set_lengths (std::vector<std::unique_ptr<ConductorLine>>& lines) const
@@ -548,6 +564,48 @@ void LineThermal::write_log (double t, const std::vector<std::unique_ptr<Conduct
             const auto& air = m_air[i][at];
             out << t << " " << m_names[i] << " " << k << " " << Tbar << " " << Tmax << " " << at << " " << air[0] << " " << air[1]
                 << " " << air[2] * 180.0 / pi << " " << m_E[i][at] << " " << Emax << " " << strain << " " << m_Tref[i][static_cast<std::size_t>(k)] << "\n";
+        }
+    }
+}
+
+bool LineThermal::rates () const
+{
+    return std::any_of(m_p.begin(), m_p.end(), [] (const LineThermalProps& p) { return p.max_operating_temperature_given; });
+}
+
+SpanRating LineThermal::span_rating (std::size_t i, int k, bool with_fire, const std::vector<std::unique_ptr<ConductorLine>>& lines) const
+{
+    const LineThermalProps& p = m_p.at(i);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(p.max_operating_temperature_given, "LineThermal::span_rating: the line has no max_operating_temperature");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(i < m_air.size() && !m_air[i].empty(), "LineThermal::span_rating: before the first step");
+    const unsigned n0 = lines[i]->span_first_node(k), ns = lines[i]->span_num_nodes(k);
+    SpanRating r{std::numeric_limits<double>::infinity(), n0};
+    for (unsigned m = n0; m < n0 + ns; ++m) {
+        const auto& air = m_air[i][m];
+        const double I = steady_rating(p, m_s, p.max_operating_temperature, air[0], m_Ts[i][m], air[1], air[2],
+                                       with_fire ? m_E[i][m] : 0.0);
+        if (I < r.current) { r.current = I; r.node = m; }
+    }
+    return r;
+}
+
+void LineThermal::write_rating_log (double t, const std::vector<std::unique_ptr<ConductorLine>>& lines, bool truncate) const
+{
+    if (!ParallelDescriptor::IOProcessor()) { return; }
+    std::ofstream out;
+    if (erf_actuator::open_log(out, rating_log_file(), truncate)) {
+        out << "# time line span T_max_C rating_A node T_air_C wind_m_s wind_angle_deg E_fire_W_m2 "
+               "rating_no_fire_radiation_A node_no_fire_radiation\n";
+    }
+    out << std::setprecision(10);
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        if (!m_p[i].max_operating_temperature_given) { continue; }
+        for (int k = 0; k < lines[i]->num_spans(); ++k) {
+            const SpanRating r = span_rating(i, k, true, lines), r0 = span_rating(i, k, false, lines);
+            const auto& air = m_air[i][r.node];
+            out << t << " " << m_names[i] << " " << k << " " << m_p[i].max_operating_temperature << " " << r.current << " " << r.node
+                << " " << air[0] << " " << air[1] << " " << air[2] * 180.0 / pi << " " << m_E[i][r.node] << " " << r0.current << " "
+                << r0.node << "\n";
         }
     }
 }
