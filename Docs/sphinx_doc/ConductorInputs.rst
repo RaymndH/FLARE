@@ -26,6 +26,11 @@ tower types, named in ``conductors.tower_types`` with blocks
 wind, which bend under their loads when the type has a ``frequency`` or a frame
 (``frame_file`` or ``frame_panels``).
 
+``Structures/Tools/wire_types`` writes the diameter, mass, strength, heat capacity and
+resistance of common ACSR, AAC, AAAC and ACSS conductors as a line's inputs. It also
+writes the axial stiffness of ACSR and the thermal expansion of ACSR and AAC; for the
+other types these must be set.
+
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | Parameter                                                 | Definition                                               | Acceptable Values    | Default                  |
 +===========================================================+==========================================================+======================+==========================+

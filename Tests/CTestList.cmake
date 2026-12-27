@@ -1290,6 +1290,8 @@ if(ERF_ENABLE_STRUCTURES)
   include(${PROJECT_SOURCE_DIR}/Structures/Tools/fragility_fit/FragilityFitTests.cmake)
   # the broken-wire state at rest: the independent reference's own tests (Python only)
   include(${PROJECT_SOURCE_DIR}/Structures/Tools/broken_wire/BrokenWireTests.cmake)
+  # the bare wire types and the inputs written from them (Python only)
+  include(${PROJECT_SOURCE_DIR}/Structures/Tools/wire_types/WireTypesTests.cmake)
 endif()
 
 # The dust coupling (ERF_ENABLE_DUST): flare always compiles its dust layer (Dust/), so an

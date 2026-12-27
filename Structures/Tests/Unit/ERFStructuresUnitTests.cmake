@@ -106,6 +106,13 @@ function(erf_structures_unit_tests target)
     ${_erf_structures_tests_dir}/ERF_GTestLineThermal.cpp
     ${_erf_structures_tests_dir}/ERF_GTestTowerThermal.cpp
   )
+  # Motivation: the span rating must be the ampacity a manufacturer prints for common ACSR, AAC, AAAC
+  # and ACSS sizes in the catalog's weather, from the table Structures/Tools/wire_types writes inputs from.
+  target_sources(${target} PRIVATE
+    ${_erf_structures_tests_dir}/ERF_GTestWireTypes.cpp
+  )
+  target_compile_definitions(${target} PRIVATE
+    ERF_WIRE_TYPES_CSV="${_erf_structures_tests_dir}/../../Tools/wire_types/wire_types.csv")
   # Motivation: against the real MoorDyn-C (the tests skip on the stub, which has no line
   # dynamics), a span's mean swing in a steady crosswind must be the quasi-static blowout angle
   # atan(q/w), its free swing after a gust must have the cable's first out-of-plane period
