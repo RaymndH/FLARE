@@ -630,6 +630,11 @@ private:
     void step_thermal (double time, double dt, const std::vector<std::vector<amrex::Real>>& wind, const amrex::MultiFab* cons,
                        const amrex::MultiFab& U, const amrex::MultiFab* z_phys_nd, const amrex::Geometry& geom,
                        const StructureFire* fire, bool write_row);
+    /**
+     * With conductors.thermal.reference_temperature, print by how much the first step changed the spans' lengths, and
+     * warn when that start-up is checked against the capacities (first_check: the first check's time).
+     */
+    void report_first_length_change (double first_check) const;
     erf_conductors::IntensityRecorder m_im;                         //!< the wind beside each component's peak (intensity_measure = wind)
     struct IntensityPlace { std::string name; std::array<amrex::Real,3> pos; };
     std::vector<IntensityPlace> m_im_place;                         //!< the intensity points: spans, attachments, towers, in that order

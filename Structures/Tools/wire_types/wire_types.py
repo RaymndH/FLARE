@@ -138,8 +138,14 @@ def deck(key, row, line, absorptivity, emissivity, hot=False, axial_stiffness=No
         raise WireError("--line may not be 'thermal': its keys would be the shared conductors.thermal.* settings")
     in_range("--absorptivity", absorptivity, 0.0, 1.0)
     in_range("--emissivity", emissivity, 0.0, 1.0)
-    if axial_stiffness is not None and not (math.isfinite(axial_stiffness) and axial_stiffness > 0.0):
-        raise WireError(f"--axial-stiffness must be positive (N), got {axial_stiffness:g}")
+    if axial_stiffness is not None:
+        # over the metal's area it is a modulus, held to the table column's range: a value in GPa, kN or lbf stops here
+        area = float(row["total_area_in2"]) * INCH ** 2
+        low, high = (1.0e9 * x * area for x in OPTIONAL["final_modulus_GPa"])
+        if not (math.isfinite(axial_stiffness) and low <= axial_stiffness <= high):
+            raise WireError(f"--axial-stiffness must be the stiffness EA in N, in [{low:.3g}, {high:.3g}] for {key} "
+                            f"(a modulus of {OPTIONAL['final_modulus_GPa'][0]:g} to {OPTIONAL['final_modulus_GPa'][1]:g} GPa), "
+                            f"got {axial_stiffness:g}")
     if thermal_expansion is not None:
         in_range("--thermal-expansion", thermal_expansion, 0.0, 1.0e-4)
     if current is not None:
@@ -189,8 +195,12 @@ def deck(key, row, line, absorptivity, emissivity, hot=False, axial_stiffness=No
         pair("resistance", " ".join(f"{r:.4g}" for r in p["resistance"]), f"ohm/m, 60 Hz; {catalog}"),
         pair("resistance_temperatures", f"{t[0]:g} {t[1]:g}", "C"),
     ]
+    if max_operating_temperature is not None and max_operating_temperature > 100.0 and not hot:
+        out.append(f"# above 100 C the resistance is extended from 25 and 75 C: " +
+                   ("--hot writes the catalog's value at 200 C" if row["resistance_200C_ohm_per_kft"]
+                    else "the catalog gives no value at 200 C"))
     if current is not None:
-        out.append(pair("current", f"{current:g}", "A; given with --current"))
+        out.append(pair("current", f"{current:g}", "A; needs conductors.thermal_model = ieee738"))
     if max_operating_temperature is not None:
         out.append(pair("max_operating_temperature", f"{max_operating_temperature:g}",
                         "C; needs conductors.thermal_model = ieee738"))
@@ -216,9 +226,10 @@ def main(argv=None):
     ap.add_argument("--absorptivity", type=float, default=0.5, help="[0, 1] (default 0.5)")
     ap.add_argument("--emissivity", type=float, default=0.5, help="[0, 1] (default 0.5)")
     ap.add_argument("--hot", action="store_true", help="ACSS, above 100 C: the resistance at 25 and 200 C instead of 25 and 75 C")
-    ap.add_argument("--axial-stiffness", type=float, help="N, positive (default: the table's, where it has one)")
+    ap.add_argument("--axial-stiffness", type=float, help="EA in N, 40 to 210 GPa over the type's area "
+                    "(default: the table's, where it has one)")
     ap.add_argument("--thermal-expansion", type=float, help="1/K, [0, 1e-4] (default: the table's, where it has one)")
-    ap.add_argument("--current", type=float, help="A, [0, 1e5]")
+    ap.add_argument("--current", type=float, help="A, [0, 1e5]; needs conductors.thermal_model = ieee738")
     ap.add_argument("--max-operating-temperature", type=float, help="C, [0, 300]: rates the line's spans; "
                     "needs conductors.thermal_model = ieee738")
     a = ap.parse_args(argv)

@@ -19,6 +19,7 @@
 // TheSpanHelpersAreTrapezoidAndCentralDifferences.
 // FireSourcesAreTheBurningCellsInOneOrder: gather_fire_sources keeps the cells with q'' > 0 as Q = q'' dA at their
 //     centres, within the reach of the nodes' box, sorted by y then x.
+// AHeatReleaseThatIsNotFiniteIsRefused: a NaN or an infinite q'' in one cell stops the run, naming the cell.
 // APeriodicSourceIsSeenAcrossTheSeam: the nearest image in a periodic direction, for the distance and the cutoff.
 // TheConductorRadiatesToItsSurroundingsNotToThePlume: heat_gain and a step with plume air at 500 C and surroundings
 //     at 26.7 C against the independent calculation (radiating to the plume would add 873 W/m).
@@ -26,6 +27,8 @@
 // TheSpansLengthFollowsItsMeanTemperatureAndSurvivesARestart: on the stub, a span heated by a source under its
 //     middle gets L = L_ref (1 + alpha_T (Tbar - T_ref)) set in MoorDyn; the checkpoint restores the temperatures
 //     to the bit and sets the length again; a fire without radiative_fraction is refused.
+// ARestartKeepsTheReferenceTemperature: the checkpoint's reference is kept; another value in the inputs is refused, the
+//     same one and none are not. A checkpoint that a full disk does not take stops the run.
 // TheWindsAngleToTheSpanAndTheReferenceTemperatureAreUsed: a wind along and across the span gives the steady
 //     temperatures of phi = 0 and 90 degrees; with reference_temperature the span starts at L (1 + alpha_T (Tbar - T_ref));
 //     a line named thermal is refused.
@@ -60,6 +63,7 @@
 
 #include "ERF_ConductorInputs.H"
 #include "ERF_ConductorLine.H"
+#include "ERF_GTestFullDisk.H"
 #include "ERF_GTestTempDir.H"
 #include "ERF_GTestThrowOnAbort.H"
 #include "ERF_LineThermal.H"
@@ -266,6 +270,24 @@ TEST(LineThermal, FireSourcesAreTheBurningCellsInOneOrder)
     EXPECT_EQ(wrapped[1].x, 125.0);
 }
 
+TEST(LineThermal, AHeatReleaseThatIsNotFiniteIsRefused)
+{
+    const amrex::Box dom(amrex::IntVect(0, 0, 0), amrex::IntVect(15, 15, 0));
+    const amrex::RealBox rb({0.0, 0.0, 0.0}, {160.0, 160.0, 10.0});
+    const amrex::Geometry geom(dom, rb, 0, {0, 0, 0});
+    const amrex::BoxArray ba(dom);
+    const amrex::DistributionMapping dm(ba);
+    amrex::MultiFab q(ba, dm, 1, 0);
+    const StructureFire fire{geom, 0, 0.0, &q, nullptr, [] () { return amrex::Real(-1.0); }};
+    const amrex::Box cell(amrex::IntVect(9, 4, 0), amrex::IntVect(9, 4, 0));
+    for (const amrex::Real bad : {std::numeric_limits<amrex::Real>::quiet_NaN(), std::numeric_limits<amrex::Real>::infinity()}) {
+        q.setVal(0.0);
+        q.setVal(bad, cell, 0, 1);
+        const std::string msg = erf_gtest::abort_message([&] { gather_fire_sources(fire, {{0.0, 0.0, 0.0}}, {{1.0, 1.0, 1.0}}, -1.0); });
+        EXPECT_NE(msg.find("heat release is not finite in fire cell (9, 4)"), std::string::npos) << msg;
+    }
+}
+
 TEST(LineThermal, APeriodicSourceIsSeenAcrossTheSeam)
 {
     // a node at x = 995 m and a source at x = 5 m of a 1000 m periodic domain are 10 m apart
@@ -381,6 +403,56 @@ TEST(LineThermal, TheSpansLengthFollowsItsMeanTemperatureAndSurvivesARestart)
     // a checkpoint of other lines is refused
     LineThermal other(ts, {"S2"}, {drake()}, in.diagnostics_dir);
     EXPECT_NE(erf_gtest::abort_message([&] { other.restore(chk, lines); }).find("does not match line S2"), std::string::npos);
+}
+
+TEST(LineThermal, ARestartKeepsTheReferenceTemperature)
+{
+    ConductorInputs in;
+    in.air_density = 1.2;
+    in.diagnostics_dir = (scratch() / "reference").string();
+    std::filesystem::create_directories(in.diagnostics_dir);
+    LineInputs s;
+    s.name = "R1";
+    s.end_a = {{100.0, 500.0, 30.0}};
+    s.end_b = {{400.0, 500.0, 30.0}};
+    s.lengths = {301.5}; s.diameter = D; s.mass_per_length = 1.628; s.axial_stiffness = 3.0e7;
+    s.output_root = in.diagnostics_dir + "/R1";
+    std::vector<std::unique_ptr<ConductorLine>> lines;
+    lines.push_back(std::make_unique<ConductorLine>(s, in, 9.81, in.diagnostics_dir + "/R1.moordyn.txt"));
+    const std::vector<std::vector<amrex::Real>> calm{std::vector<amrex::Real>(3 * lines[0]->num_kinematics_points(), 0.0)};
+    const std::vector<std::vector<double>> air{std::vector<double>(lines[0]->num_nodes(), 30.0)};
+    ThermalSettings ts;
+    ts.reference_temperature = 15.1;
+    ts.reference_temperature_given = true;
+    LineThermal th(ts, {"R1"}, {drake()}, in.diagnostics_dir);
+    th.advance(0.0, 1.0, lines, calm, air, {}, 0.0, {{0.0, 0.0}}, false);
+    EXPECT_DOUBLE_EQ(th.span_thermal_strain(0, 0), 1.93e-5 * (th.span_temperature(0, 0) - 15.1));
+    const double L = lines[0]->span_unstretched_length(0);
+    const std::string chk = (scratch() / "chk_reference").string();
+    std::filesystem::create_directories(chk);
+    th.write_checkpoint(chk);
+    for (const bool given : {true, false}) {
+        ThermalSettings same = ts;
+        same.reference_temperature_given = given;
+        LineThermal back(same, {"R1"}, {drake()}, in.diagnostics_dir);
+        EXPECT_EQ(erf_gtest::abort_message([&] { back.restore(chk, lines); }), "") << given;
+        EXPECT_EQ(back.span_reference_temperature(0, 0), 15.1);
+        EXPECT_EQ(lines[0]->span_unstretched_length(0), L);
+    }
+    ts.reference_temperature = 60.0;
+    LineThermal other(ts, {"R1"}, {drake()}, in.diagnostics_dir);
+    const std::string msg = erf_gtest::abort_message([&] { other.restore(chk, lines); });
+    EXPECT_NE(msg.find("conductors.thermal.reference_temperature = 60 C"), std::string::npos) << msg;
+    EXPECT_NE(msg.find("holds 15.1 C for span 1 of line R1"), std::string::npos) << msg;
+#ifdef ERF_GTEST_HAS_FULL_DISK
+    std::string full;
+    {
+        const erf_gtest::FullDisk disk;
+        ASSERT_TRUE(disk.on());
+        full = erf_gtest::abort_message([&] { th.write_checkpoint(chk); });
+    }
+    EXPECT_NE(full.find("cannot write the conductor checkpoint"), std::string::npos) << full;
+#endif
 }
 
 TEST(LineThermal, TheWindsAngleToTheSpanAndTheReferenceTemperatureAreUsed)
