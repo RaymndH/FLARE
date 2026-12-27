@@ -240,6 +240,16 @@ class ByHand(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         self.assertIn("DS3 (direction 0): its median 19 lies below DS2's median 20", notes[0])
 
+    def test_round_off_at_the_maximum_does_not_stop_the_fit(self):
+        # near this maximum the likelihood of a further step is lower by one unit in the last digit; the values are
+        # those of an independent maximisation (Nelder-Mead and BFGS)
+        data = [(5.886213957068182, 0), (5.007195562535747, 0), (5.061069593543642, 0), (5.184028454576544, 1),
+                (4.66420236747167, 0)]
+        f = ff.fit([(x, float(y)) for x, y in data])
+        self.assertEqual(f["status"], "fitted")
+        self.assertAlmostEqual(f["theta"], 11.338, places=2)
+        self.assertAlmostEqual(f["beta"], 0.9352, places=3)
+
     def test_tails_and_close_intensities(self):
         # ln Phi far in the tail, against the series -t^2/2 - ln(-t) - ln(2 pi)/2 + ln(1 - 1/t^2 + 3/t^4) worked
         # here at t = -40: -800 - 3.688879454 - 0.918938533 - 0.000624024 = -804.608442011

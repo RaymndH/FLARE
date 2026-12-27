@@ -10,6 +10,7 @@ other limits than lines_config.json, is refused. Fragility: made-up spans and to
 temperature, of which only the ones of the line with the lower limit pass it. The lines have different numbers of
 items, so a limit shared by all lines, or taken from the wrong line, gives another count. With temperatures that rise
 with the exposure, T = 20 + 4 E, a limit T_f is passed at E = (T_f - 20) / 4, the median its fit must give.
+A fit with many items without exposure is checked against its known answer; test_fire_lines_run.py has more of them.
 """
 import json, os, subprocess, sys, tempfile, unittest
 
@@ -108,6 +109,9 @@ class Towers(Case):
         good = [dict(name="L1", wire_limit_C=100.0), dict(name="L2", wire_limit_C=200)]
         for text, words in ((json.dumps(good), None),
                             (json.dumps([dict(name="L1"), dict(name="L2")]), "line L2: wire_limit_C is 200 in config.json and 100 in"),
+                            (json.dumps([dict(name="L1", wire_lim_C=300)]), "line L1: unknown key(s) ['wire_lim_C']"),
+                            (json.dumps(good[1:]), "line L1 is in config.json and not in meta.json"),
+                            (json.dumps(good + [dict(name="L9")]), "line L9 is in meta.json and not in config.json"),
                             (json.dumps([dict(name="L1", wire_limit=300)]), "line L1: unknown key(s) ['wire_limit']"),
                             (json.dumps(good + [dict(name="L1")]), "line L1 is there twice"),
                             ("null", "must be a list of lines"), ("[null]", "must be a list of lines"),
@@ -119,20 +123,53 @@ class Towers(Case):
                 self.assertIn(words or "", run.stderr)
                 self.assertNotIn("Traceback", run.stderr)
 
+    def test_config_file_edited_by_hand(self):
+        self.write("meta.json", json.dumps([dict(name="L1")]))
+        for text, words in ((json.dumps(dict(lines=[dict(name="L1", wire_max_C=200)])), "unknown key(s) ['wire_max_C']"),
+                            ("[]", "must be an object with the key lines"), ("{", "config.json: ")):
+            with self.subTest(text=text):
+                self.write("config.json", text)
+                run = tool("fire_lines_limits.py", "config.json", "meta.json", cwd=self.d)
+                self.assertEqual(run.returncode, 1)
+                self.assertIn(words, run.stderr)
+                self.assertNotIn("Traceback", run.stderr)
+
+    def test_towers_messages(self):
+        run = self.build({}, {})
+        self.write("inputs", "geometry.prob_lo = 0 0 0\ngeometry.prob_hi = 2000 2000 900\namr.n_cell = 4 4 9\n" + run.stdout)
+        args = ("config.json", "--osm", "osm.json", "--terrain", "terrain.txt", "--deck", "inputs", "--meta", "meta.json", "--check")
+        meta = self.read("meta.json")
+        meta[0]["wire_limit"] = 200
+        for text, words in (("[null]", "must be a list of lines"), (json.dumps(meta), "unknown key(s) ['wire_limit']")):
+            self.write("meta.json", text)
+            check = tool("fire_lines_towers.py", *args, cwd=self.d)
+            self.assertEqual(check.returncode, 1)
+            self.assertIn(words, check.stderr)
+            self.assertNotIn("Traceback", check.stderr)
+        os.remove(os.path.join(self.d, "meta.json"))
+        self.assertIn("meta.json: no such file", tool("fire_lines_towers.py", *args, cwd=self.d).stderr)
+        cfg = self.read("config.json")
+        cfg["lines"].append(None)
+        self.write("config.json", json.dumps(cfg))
+        self.assertIn("every entry of lines must be an object", tool("fire_lines_towers.py", *args[:-1], cwd=self.d).stderr)
+
 
 class Fragility(Case):
     """L1 has 1 span and 1 tower, L2 has 2 spans and 3 towers; every wire at wire_T, all steel at steel_T."""
 
-    def flagged(self, l1, l2, wire_T=150.0, steel_T=450.0):
+    def files(self, l1, l2, wire_T=150.0, steel_T=450.0):
         spans = [("L1", 0), ("L2", 0), ("L2", 1)]
         towers = [("L1", 1), ("L2", 1), ("L2", 2), ("L2", 3)]
         self.write("c_spans.csv", "case,line,span,length_m,peak_T_C,peak_fire_flux_W_m2,closest_burn_m,fire_dx_m\n" + "".join(
             f"c,{l},{k},300,{wire_T},{1000.0 * (n + 1)},0,40\n" for n, (l, k) in enumerate(spans)))
-        self.write("c_towers.csv", "case,line,tower,x,y,peak_steel_T_C,closest_burn_m\n" + "".join(
-            f"c,{l},{k},0,0,{steel_T},0\n" for l, k in towers))
-        self.write("fire_stats.csv", "time_s,head_ros_ms,burned_area_ha\n0,1,0\n2000,1,5\n")
-        self.write("ignitions_spinup.csv", "# t x y\n0 0 0\n")
+        self.write("c_towers.csv", "case,line,tower,x,y,peak_steel_T_C,closest_burn_m,peak_fire_flux_W_m2\n" + "".join(
+            f"c,{l},{k},0,0,{steel_T},0,{1000.0 * (n + 1)}\n" for n, (l, k) in enumerate(towers)))
+        self.write("fire_stats.csv", "step,time_s,head_ros_ms,burned_area_ha\n0,0,1,0\n9,2000,1,5\n")
+        self.write("ignitions_spinup.csv", "# t x y radius\n0 0 0 100\n")
         self.write("lines_meta.json", json.dumps([dict(name="L1", frames=True, **l1), dict(name="L2", frames=True, **l2)]))
+
+    def flagged(self, *args):
+        self.files(*args)
         self.run_ = tool("fire_lines_fragility.py", self.d, f"c={self.d}", cwd=self.d)
         if self.run_.returncode:
             return None
@@ -157,7 +194,7 @@ class Fragility(Case):
         self.assertNotIn("limits_C", self.read("summary.json")["pool"])
 
     def test_one_curve_per_limit(self):
-        self.flagged({}, dict(wire_limit_C=200))
+        self.files({}, dict(wire_limit_C=200))
         rows = [(l, k, 1000.0 * (k + 1), 20 + 4 * (k + 1) * (0.8, 1.0, 1.25)[k % 3]) for l in ("L1", "L2") for k in range(80)]
         self.write("c_spans.csv", "case,line,span,length_m,peak_T_C,peak_fire_flux_W_m2,closest_burn_m,fire_dx_m\n" + "".join(
             f"c,{l},{k},300,{T:.2f},{E},0,40\n" for l, k, E, T in rows))
@@ -168,10 +205,43 @@ class Fragility(Case):
         for name, median in (("wire 100 C", 20.0), ("wire 200 C", 45.0)):
             self.assertAlmostEqual(fits[name]["median_kW"] / median, 1.0, delta=0.08)
 
+    def fit(self, towers):
+        """The tool's (fit, no_fit) of made-up towers (kW/m^2, flagged), and its exit code."""
+        self.files({}, {})
+        self.write("c_towers.csv", "case,line,tower,x,y,peak_steel_T_C,closest_burn_m,peak_fire_flux_W_m2\n" + "".join(
+            f"c,{('L1', 'L2')[n % 2]},{n + 1},0,0,{500 if y else 20},0,{1000.0 * E}\n" for n, (E, y) in enumerate(towers)))
+        self.run_ = tool("fire_lines_fragility.py", self.d, f"c={self.d}", cwd=self.d)
+        self.assertEqual(self.run_.returncode, 0, self.run_.stderr)
+        pool = self.read("summary.json")["pool"]
+        return pool["fits"]["tower"], pool["no_fit"].get("tower")
+
+    def test_items_without_exposure_do_not_move_the_fit(self):
+        f, why = self.fit([(0, 0)] * 10 + [(10, 0), (20, 1), (30, 0), (50, 1)])      # test_fire_lines_run.py has more
+        self.assertIsNone(why)
+        self.assertAlmostEqual(f["median_kW"], 23.772, places=2)
+
+    def test_a_tower_has_its_own_exposure(self):
+        f, why = self.fit([(3, 0), (4, 1)])        # its spans have 1, 2 and 3 kW/m^2
+        self.assertEqual((f, why["median_above_kW"], why["median_below_kW"]), (None, 3, 4))
+
+    def test_missing_data_stop_the_tool(self):
+        good = ("spans", "line,span,peak_T_C,peak_fire_flux_W_m2,closest_burn_m,fire_dx_m\n", "L1,0,20,0,inf,40\n", "L2,0,20,0,inf,40\n")
+        for what, head, l1, l2, words in ((*good[:3], "", "no spans of line L2"), (*good[:3], "L2,0,nan,0,inf,40\n", "peak_T_C is not a finite"),
+                                          ("towers", "line,tower,peak_steel_T_C,peak_fire_flux_W_m2\n", "L1,1,20,0\n", "", "no towers of line L2"),
+                                          ("towers", "line,tower,peak_steel_T_C\n", "L1,1,20\n", "L2,1,20\n", "run fire_lines_plot.py again"),
+                                          ("spans", good[1].replace(",closest_burn_m", ""), "L1,0,20,0,40\n", "L2,0,20,0,40\n", "no column closest_burn_m")):
+            with self.subTest(words=words):
+                self.files({}, {})
+                self.write(f"c_{what}.csv", head + l1 + l2)
+                run = tool("fire_lines_fragility.py", self.d, f"c={self.d}", cwd=self.d)
+                self.assertEqual(run.returncode, 1)
+                self.assertIn(words, run.stderr)
+                self.assertNotIn("Traceback", run.stderr)
+
     def test_bad_meta_file_stops_the_tool(self):
         self.assertIsNone(self.flagged(dict(wire_limit_C=-5), {}))
         self.assertIn("line L1: wire_limit_C must be a number", self.run_.stderr)
-        self.flagged({}, {})
+        self.files({}, {})
         self.write("lines_meta.json", json.dumps([dict(name="L1", frames=True)]))
         run = tool("fire_lines_fragility.py", self.d, f"c={self.d}", cwd=self.d)
         self.assertEqual(run.returncode, 1)
