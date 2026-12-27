@@ -1217,7 +1217,7 @@ erf.fire_dust_lofting_Q_ref = 500.0      # heat flux of unit lofting [W/m2]
 # ============================================================================
 
 # ============================================================================
-# MRF PBL: FIRE HEAT FLUX IN THE THERMAL EXCESS (core keys, read by ERF_TurbStruct.H)
+# MRF PBL: FIRE HEAT FLUX IN THE THERMAL EXCESS (core keys, read by ERF_TurbStruct.cpp)
 # ============================================================================
 # With erf.pbl_type = "MRF" the fire's surface heat flux can boost the
 # convective velocity scale w* of the K profile (the PBL height itself is not

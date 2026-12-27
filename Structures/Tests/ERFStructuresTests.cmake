@@ -886,12 +886,11 @@ endif()
 # source_y in conductors/total_load.dat times the step. With the drag on a level a finer level
 # covers, averaging down removes it (Ann's #5009 point): with ERF's check switched off and level 1
 # over the whole box, the lines on level 0 lost all of their drag. ERF's structure coupling now
-# stops that run (Conductors::support), which Conductors_Abort_FinerLevel* check. ERF does not
-# synchronise momentum fluxes at coarse/fine faces (no momentum reflux): the y-momentum crossing
-# a face normal to y, mostly the pressure term, is not the same on the two levels, and with the
-# finer patch's y-faces 75 to 150 m from the line the budget missed by 23 % to 111 %, a limit of
-# the multi-level coupling, not of the model. The finer levels here have coarse/fine faces only
-# normal to x or z, where the y-momentum flux has no pressure term.
+# stops that run (Conductors::support), which Conductors_Abort_FinerLevel* check. On a flat
+# compressible mesh the fine level now advances the momentum on its own x- and y-coarse/fine
+# faces (erf-model/ERF#5575). With a finer patch's y-faces 100 m and 150 m from the line,
+# the budget then missed by 0.6 % and 0.07 % (stub, not a test). The finer levels here have
+# coarse/fine faces only normal to x or z, where the y-momentum flux has no pressure term.
 #=============================================================================
 if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_MPI AND ERF_ENABLE_FCOMPARE AND NOT WIN32 AND ERF_PRECISION STREQUAL "DOUBLE")
   get_filename_component(_cmb_tools "${FCOMPARE_EXE}" DIRECTORY)
