@@ -11,7 +11,6 @@
 #include <AMReX_FArrayBox.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_ParallelDescriptor.H>
-#include <AMReX_ParallelReduce.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Utility.H>
 
@@ -219,7 +218,9 @@ std::vector<FireSource> gather_fire_sources (const StructureFire& fire, const st
     }
     const int n = static_cast<int>(mine.size());
     std::vector<int> counts(static_cast<std::size_t>(nprocs), 0), disp(static_cast<std::size_t>(nprocs), 0);
-    ParallelAllGather::AllGather(n, counts.data(), ParallelDescriptor::Communicator());
+    // a sum, not ParallelAllGather::AllGather: that leaves counts as it was in a build without MPI
+    counts[static_cast<std::size_t>(ParallelDescriptor::MyProc())] = n;
+    ParallelDescriptor::ReduceIntSum(counts.data(), nprocs);
     Long sum = 0;
     for (int r = 0; r < nprocs; ++r) { sum += counts[static_cast<std::size_t>(r)]; }
     if (sum > static_cast<Long>(std::numeric_limits<int>::max())) {
