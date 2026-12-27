@@ -102,10 +102,11 @@ the column that changed most. To replace the golds:
 #. Read ``git status`` for new files and ``git diff --stat`` for changed ones, and
    commit only the files whose change is explained.
 #. If ``Conductors_Capacities_TwoLevel`` or ``Conductors_Break_MidRun`` fails, set
-   their capacities again. These lie just below a tension in the stub's ``S1.dat``
-   of ``Conductors_TwoLevel``, and a small change of the flow moves the crossing. The
-   comment at the first test in ``Structures/Tests/ERFStructuresTests.cmake`` gives
-   the tensions; the tests after it use the same capacities.
+   their capacities again in ``Structures/Tests/ERFStructuresTests.cmake``. Each
+   lies just below a tension in ``Tests/test_files/Conductors_TwoLevel/S1.dat.gold``,
+   and a small change of the flow moves the crossing. If it moves to another step,
+   change the time of 1.875 s in the two tests as well; it must not be a multiple of
+   0.25 s, the step of level 0. Other tests in the file use the same capacities.
 #. List the changed tests, and why they changed, in the pull request.
 
 ``Structures/Tests/collect_conductor_golds.py`` makes the same files from a local

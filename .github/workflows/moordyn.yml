@@ -90,6 +90,8 @@ jobs:
           ${{github.workspace}};
 
     - name: Compile and Link
+      # bash, for pipefail: a failed build must stop here and not save its cache
+      shell: bash
       run: |
         export CCACHE_COMPRESS=1
         export CCACHE_COMPRESSLEVEL=10
@@ -205,15 +207,23 @@ jobs:
         restore-keys: |
              ccache-${{ github.workflow }}-${{ github.job }}-git-
 
-    - name: Cache MoorDyn-C
+    - name: Restore MoorDyn-C
+      id: moordyn-cache
       # the install is keyed on the version and the setup script; setup_moordyn.sh leaves an existing install alone
-      uses: actions/cache@v6
+      uses: actions/cache/restore@v6
       with:
         path: ${{runner.workspace}}/moordyn
         key: moordyn-2.7.1-${{ hashFiles('Structures/setup_moordyn.sh') }}
 
     - name: Install MoorDyn-C
       run: Structures/setup_moordyn.sh --version 2.7.1 --prefix ${{runner.workspace}}/moordyn --src ${{runner.workspace}}/src --jobs 2
+
+    - name: Save MoorDyn-C
+      if: steps.moordyn-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{runner.workspace}}/moordyn
+        key: moordyn-2.7.1-${{ hashFiles('Structures/setup_moordyn.sh') }}
 
     - name: Configure Project and Generate Build System
       run: |
@@ -235,6 +245,8 @@ jobs:
           ${{github.workspace}};
 
     - name: Compile and Link
+      # bash, for pipefail: a failed build must stop here and not save its cache
+      shell: bash
       run: |
         export CCACHE_COMPRESS=1
         export CCACHE_COMPRESSLEVEL=10
