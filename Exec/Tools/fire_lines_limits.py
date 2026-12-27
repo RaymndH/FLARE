@@ -2,7 +2,7 @@
 """Damage limits of each line: the temperatures above which fire_lines_fragility.py and fire_lines_plot.py
 flag a wire or a tower's steel.
 
-    fire_lines_limits.py lines_config.json lines_meta.json     # exit 1 if the two give a line different limits
+    fire_lines_limits.py lines_config.json lines_meta.json     # exit 1 if their lines or limits differ
 
 Two optional keys per line of lines_config.json, which fire_lines_towers.py copies to lines_meta.json:
   wire_limit_C    conductor temperature, in (0, 660] C; default 100, a chosen value. 660 C, where aluminium melts,
@@ -18,6 +18,9 @@ import json, sys
 
 # key: (default, upper bound, whether the bound itself is allowed), deg C
 KEYS = {"wire_limit_C": (100.0, 660.0, True), "steel_limit_C": (400.0, 1200.0, False)}
+# every other key of a line, in lines_config.json and in lines_meta.json (fire_lines_towers.py)
+CONFIG_KEYS = ("name", "osm_way", "box_m", "min_span_m", "frames")
+META_KEYS = ("name", "way", "voltage", "osm_name", "pts", "heights", "frames", "spans", "clearance", "clearance_fire_terrain")
 
 
 def error(line):
@@ -33,14 +36,15 @@ def error(line):
     return None
 
 
-def read(meta, source):
-    """{line name: {key: limit in deg C}} from the entries of lines_meta.json; ValueError if one is wrong."""
+def read(meta, source, keys=META_KEYS):
+    """{line name: {key: limit in deg C}} from the entries of lines_meta.json, or of lines_config.json with
+    keys = CONFIG_KEYS; ValueError if one is wrong."""
     if not isinstance(meta, list) or not all(isinstance(m, dict) and isinstance(m.get("name"), str) for m in meta):
         raise ValueError(f"{source}: must be a list of lines, each with a name")
     out = {}
     for m in meta:
         # the file may be edited by hand, so a misspelt limit must not pass for a default
-        unknown = sorted(k for k in m if "limit" in k.lower() and k not in KEYS)
+        unknown = sorted(k for k in m if k not in keys and k not in KEYS)
         e = f"unknown key(s) {unknown}" if unknown else error(m)
         if e:
             raise ValueError(f"{source}: line {m['name']}: {e}")
@@ -53,7 +57,7 @@ def read(meta, source):
 def load(fn):
     """The entries of a lines_meta.json file and their limits; ValueError, naming the file, if it is wrong."""
     try:
-        with open(fn) as f:
+        with open(fn, encoding="utf-8") as f:
             meta = json.load(f)
     except (OSError, ValueError) as e:
         raise ValueError(f"{fn}: {e}") from e
@@ -68,17 +72,30 @@ def distinct(limits, key):
     return sorted(by_value.items())
 
 
+def compare(config, meta):
+    """Stop (ValueError) when lines_config.json and lines_meta.json differ in their lines or limits."""
+    try:
+        with open(config, encoding="utf-8") as f:
+            cfg = json.load(f)
+    except (OSError, ValueError) as e:
+        raise ValueError(f"{config}: {e}") from e
+    if not isinstance(cfg, dict) or "lines" not in cfg:
+        raise ValueError(f"{config}: must be an object with the key lines")
+    want, have = read(cfg["lines"], config, CONFIG_KEYS), load(meta)[1]
+    for a, fa, b, fb in ((want, config, have, meta), (have, meta, want, config)):
+        if set(a) - set(b):
+            raise ValueError(f"line {', '.join(sorted(set(a) - set(b)))} is in {fa} and not in {fb}")
+    for name, lim in want.items():
+        for key, v in lim.items():
+            if have[name][key] != v:
+                raise ValueError(f"line {name}: {key} is {v:g} in {config} and {have[name][key]:g} in {meta}; "
+                                 "give both files the same value")
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         sys.exit(__doc__.split("\n\n")[1])
     try:
-        with open(sys.argv[1]) as f:
-            want = read(json.load(f)["lines"], sys.argv[1])
-        have = load(sys.argv[2])[1]
-    except (OSError, ValueError, KeyError) as e:
-        sys.exit(str(e))
-    for name, lim in want.items():
-        for key, v in lim.items():
-            if name in have and have[name][key] != v:
-                sys.exit(f"line {name}: {key} is {v:g} in {sys.argv[1]} and {have[name][key]:g} in {sys.argv[2]}; "
-                         "give both files the same value")
+        compare(sys.argv[1], sys.argv[2])
+    except ValueError as err:
+        sys.exit(str(err))

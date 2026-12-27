@@ -45,7 +45,7 @@ SPAN_MAX, CLEAR_MIN, H_MAX = 550.0, 8.0, 60.0
 
 
 def read_terrain(fn):
-    with open(fn) as f:
+    with open(fn, encoding="utf-8") as f:
         nx = int(f.readline()); ny = int(f.readline())
         v = np.array(f.read().split(), dtype=float)
     if v.size != nx + ny + nx * ny:
@@ -238,7 +238,18 @@ if __name__ == "__main__":
     ap.add_argument("--deck", required=True); ap.add_argument("--fire-terrain", default="")
     ap.add_argument("--meta", default="lines_meta.json"); ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
-    cfg = json.load(open(a.config))
+    def load(fn):
+        try:
+            with open(fn, encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError) as e:
+            sys.exit(f"{fn}: {e}")
+    for fn in [a.osm, a.terrain, a.deck] + [a.fire_terrain] * bool(a.fire_terrain) + [a.meta] * a.check:
+        if not os.path.isfile(fn):
+            sys.exit(f"{fn}: no such file")
+    cfg = load(a.config)
+    if not isinstance(cfg, dict):
+        sys.exit(f"{a.config}: must be an object")
     for k in ("air_density", "elevation_m", "lines"):
         if k not in cfg:
             sys.exit(f"{a.config}: missing key '{k}'")
@@ -249,19 +260,19 @@ if __name__ == "__main__":
         sys.exit(f"{a.config}: elevation_m must be a number in [-500, 9000] m")
     if not isinstance(cfg["lines"], list):
         sys.exit(f"{a.config}: lines must be a list")
-    names = [c.get("name") for c in cfg["lines"]]
+    if not all(isinstance(c, dict) for c in cfg["lines"]):
+        sys.exit(f"{a.config}: every entry of lines must be an object")
+    names = [str(c.get("name")) for c in cfg["lines"]]
     if not names or len(set(names)) != len(names):
         sys.exit(f"{a.config}: lines must be a non-empty list with unique names")
     extra = set(cfg) - {"air_density", "elevation_m", "lines"}
     if extra:
         sys.exit(f"{a.config}: unknown key(s) {sorted(extra)}")
     for c in cfg["lines"]:
-        if not isinstance(c, dict):
-            sys.exit(f"{a.config}: every entry of lines must be an object")
-        for k in ("name", "osm_way", "box_m", "min_span_m", "frames"):
+        for k in fire_lines_limits.CONFIG_KEYS:
             if k not in c:
                 sys.exit(f"{a.config}: line {c.get('name', '?')}: missing key '{k}'")
-        extra = set(c) - {"name", "osm_way", "box_m", "min_span_m", "frames"} - set(fire_lines_limits.KEYS)
+        extra = set(c) - set(fire_lines_limits.CONFIG_KEYS) - set(fire_lines_limits.KEYS)
         if extra:
             sys.exit(f"{a.config}: line {c['name']}: unknown key(s) {sorted(extra)}")
         if not (isinstance(c["name"], str) and c["name"].isidentifier()):
@@ -290,11 +301,14 @@ if __name__ == "__main__":
             if not (x0 <= b[0] and b[1] <= x1 and y0 <= b[2] and b[3] <= y1):
                 sys.exit(f"{a.config}: line {c['name']}: box_m must lie inside {fn} [{x0:g}, {x1:g}] x [{y0:g}, {y1:g}] m")
     mesh = mesh_surface(Ta, lo, hi, n)
-    block, meta = build(cfg, json.load(open(a.osm)), (mesh, [Ta]), (mesh, clear[1:]) if a.fire_terrain else None)
+    block, meta = build(cfg, load(a.osm), (mesh, [Ta]), (mesh, clear[1:]) if a.fire_terrain else None)
     if not a.check:
         json.dump(meta, open(a.meta, "w"), indent=1)
     else:
-        old = json.load(open(a.meta))
+        try:
+            old, _ = fire_lines_limits.load(a.meta)
+        except ValueError as e:
+            sys.exit(str(e))
         def same(p, q):          # numbers within 1e-6 m, everything else equal
             if isinstance(p, dict):
                 return isinstance(q, dict) and p.keys() == q.keys() and all(same(p[k], q[k]) for k in p)
@@ -308,7 +322,8 @@ if __name__ == "__main__":
         new = json.loads(json.dumps(meta))
         if not same(old, new) and same(towers(old), towers(new)):
             sys.exit(f"{a.meta}: the damage limits (wire_limit_C, steel_limit_C) differ from the ones in {a.config}; "
-                     "the towers match")
+                     "the towers match. Give both the same values (case.py prepare copies lines_meta.json from the "
+                     "case folder: change it there)")
         if not same(old, new):
             sys.exit(f"{a.meta}: towers differ from the ones built from {a.config}")
         deck = open(a.deck).read()

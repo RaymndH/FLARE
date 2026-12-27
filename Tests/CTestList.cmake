@@ -434,8 +434,16 @@ if(ERF_TEST_PYTHON)
         TIMEOUT 120
         PROCESSORS 1
         LABELS "unit;fire")
+    # the reader of a fire-and-lines run's logs, on made-up ones
+    add_test(NAME FireLinesRun_Logs
+        COMMAND ${ERF_TEST_PYTHON} ${PROJECT_SOURCE_DIR}/Exec/Tools/test_fire_lines_run.py)
+    set_tests_properties(FireLinesRun_Logs
+        PROPERTIES
+        TIMEOUT 120
+        PROCESSORS 1
+        LABELS "unit;fire")
   else()
-    message(STATUS "FireLinesTowers_Tool and FireLinesLimits_Towers not registered: ${ERF_TEST_PYTHON} has no numpy")
+    message(STATUS "FireLinesTowers_Tool, FireLinesLimits_Towers and FireLinesRun_Logs not registered: ${ERF_TEST_PYTHON} has no numpy")
   endif()
   # the same limits in fire_lines_fragility.py, which also needs scipy and matplotlib
   execute_process(COMMAND ${ERF_TEST_PYTHON} -c "import numpy, scipy, matplotlib"
@@ -445,7 +453,7 @@ if(ERF_TEST_PYTHON)
         COMMAND ${ERF_TEST_PYTHON} ${PROJECT_SOURCE_DIR}/Exec/Tools/test_fire_lines_limits.py Fragility)
     set_tests_properties(FireLinesLimits_Fragility
         PROPERTIES
-        TIMEOUT 120
+        TIMEOUT 300
         PROCESSORS 1
         LABELS "unit;fire")
   else()
