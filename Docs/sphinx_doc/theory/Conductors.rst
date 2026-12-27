@@ -3684,6 +3684,11 @@ Five points on how to read it:
 * A line that has let go (``failure_break``) is still rated: the rating does not
   know about releases, which ``breaks.dat`` lists.
 
+``Structures/Tools/wire_types`` writes the inputs of 29 common ACSR, AAC, AAAC and
+ACSS conductors from a manufacturer's catalogs. In the catalogs' weather
+:eq:`lt-rating` gives their printed ampacities within 0.5 %, at 200 °C with the
+resistance at 25 and 200 °C (the tool's ``--hot``).
+
 The log also holds the rating with :math:`q_{f,n} = 0`, so the two columns show
 what the fire's radiation takes from the line. Both use the air temperature at the
 node: when the fire heats the air (coupling lagged or synchronous), the plume's
@@ -3809,6 +3814,18 @@ Verification of the thermal model
        738-2023's 1025 A sample rating (4.6.1), wind across, along and at 30°,
        sun and elevation, a fire, plume air; 0 where the weather alone overheats
        the conductor.
+   * - ``WireTypes.TheRatingIsTheCatalogsAmpacity``
+     - :eq:`lt-rating` against the ampacities a manufacturer prints for 29 ACSR,
+       AAC, AAAC and ACSS sizes at 75 °C, and for the 8 ACSS sizes at 200 °C,
+       within the rounding of the printed numbers and 0.1 %.
+   * - ``WireTypes.ACSSsResistanceAt200CFollowsFrom25And75C``
+     - The line through the resistances at 25 and 75 °C, extended to 200 °C, against
+       the catalog's value for the 8 ACSS sizes (2.5 %; the largest difference is
+       2.0 %).
+   * - ``WireTypes_*`` (CTests, Python)
+     - The inputs the wire-type tool writes: the same ampacities from an independent
+       balance, the Drake data of IEEE Std 738-2023, the 21 ACSR, AAC and
+       AAAC sizes against USDA RUS Bulletin 1724E-200, and every option's range.
    * - ``LineThermal.TheRatingAsTheLinesCurrentGivesTheLimitBack``
      - A line that carries its rating has :math:`T_{\max}` as its steady
        temperature with the surroundings at the air's temperature (:math:`10^{-8}` K), over 288 combinations of limit, weather
@@ -3837,6 +3854,10 @@ References
   IEEE Std 738-2012). IEEE, New York. ISBN 978-1-5044-9820-3.
   doi:10.1109/IEEESTD.2023.10382442. The equation
   numbers above are this edition's.
+* Prysmian. *TransPowr* Bare Overhead Conductor catalogs (US): ACSR, AAC, AAAC and
+  ACSS. https://na.prysmian.com.
+* U.S. Department of Agriculture, Rural Utilities Service (2015). *Design Manual for
+  High Voltage Transmission Lines*, Bulletin 1724E-200.
 
 Tower steel temperature under a fire
 ------------------------------------
