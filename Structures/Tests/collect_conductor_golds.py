@@ -9,12 +9,14 @@ runs, the files it compares from its ctest command. RunConductors.cmake stops at
 difference, the plotfile's, so the changes of the logs behind it show only here.
 
 - A plotfile that fcompare finds different from its gold is copied to OUT/<the gold's path in the
-  repository>, without job_info. Every test that shares the gold must have written the same
-  plotfile, to the tests' own tolerances: if one did not, the failed tests that share it give nothing.
+  repository>, without job_info. Every test that shares the gold and whose simulation ended well must
+  have written the same plotfile, to the tests' own tolerances: if one did not, the failed tests that
+  share it give nothing.
 - A log whose text differs from its gold's is copied likewise, and the column that changed most is
   reported with its gold and new values.
 - A test whose simulation failed or did not write all its files gives nothing, and neither does a
-  file that holds a NaN or an infinity.
+  file that holds a NaN or an infinity, or a log without a row under its header.
+- A test whose files all agree but whose TOTALS check failed is named, with nothing to copy.
 - ctest leaves its list of failures in place when a later run passes. A listed test that has passed
   since is named and gives nothing.
 
@@ -34,7 +36,7 @@ from pathlib import Path
 
 RUNNER = "RunConductors.cmake"
 NOT_IN_GOLDS = {"job_info"}
-RUN_STATE = "conductor_run.txt"  # RunConductors.cmake writes "ran", then "passed"
+RUN_STATE = "conductor_run.txt"  # RunConductors.cmake writes "ran", then "agreed", then "passed"
 
 
 def failed_names(build):
@@ -57,7 +59,8 @@ def gold_tests(listing):
 
 
 def run_state(defs):
-    """"ran" (the simulation ended well), "passed" (all agreed), or "" (the simulation did not end well)."""
+    """How far RunConductors.cmake came: "" (the simulation did not end well), "ran" (it did),
+    "agreed" (the plotfile and the logs agree with their golds) or "passed" (all checks)."""
     state = Path(defs["WORKING_DIRECTORY"]) / RUN_STATE
     return state.read_text().strip() if state.is_file() else ""
 
@@ -87,6 +90,11 @@ def compare_plotfiles(defs, gold, plotfile):
 def read_table(path):
     """The fields of each line of a log, separated by blanks or commas."""
     return [re.split(r"[,\s]+", line.strip()) for line in path.read_text().splitlines()]
+
+
+def has_data(path):
+    """Whether a log has a row under its header."""
+    return sum(1 for line in path.read_text().splitlines() if line.strip()) > 1
 
 
 def not_finite(path):
@@ -164,6 +172,9 @@ def collect(tests, failed, source, out):
         missing = [str(path) for path in needed if not path.is_file()]
         if run_state(defs) == "passed":
             report.append(f"{name}: no golds, it has passed since ctest listed it")
+        elif run_state(defs) == "agreed":
+            report.append(f"{name}: no golds, the run agrees with them. The check of {defs.get('TOTALS')} failed: "
+                          "see the test's output")
         elif missing or not run_state(defs):
             held_back = True
             report.append(f"{name}: no golds, " + (f"the run did not write {', '.join(missing)}" if missing
@@ -187,9 +198,14 @@ def collect(tests, failed, source, out):
             report.append(f"  {gold.name}: changed")
         else:
             report.append(f"  {gold.name}: " + (f"changed, see {chosen[gold]}" if gold in chosen else "unchanged"))
+        if defs.get("TOTALS"):
+            report.append(f"  {defs['TOTALS']}: not checked, the test stopped before it")
         for new, gold in log_pairs(defs):
             bad = not_finite(new)
-            if bad is not None:
+            if not has_data(new):
+                held_back = True
+                report.append(f"  {gold.name}: no gold, the run's {new.name} holds no data rows")
+            elif bad is not None:
                 held_back = True
                 report.append(f"  {gold.name}: no gold, {bad} holds a NaN or an infinity")
             elif gold.is_file() and new.read_text() == gold.read_text():
@@ -218,7 +234,9 @@ def main():
     others = sorted(failed - set(tests))
     if others:
         report.append("Failed tests that compare no gold, or that ctest lists without a command: " + ", ".join(others))
-    print("\n".join(report) if report else "No test failed")
+    if not failed:
+        report.append(f"ctest has recorded no failed test in {args.build_dir}")
+    print("\n".join(report))
     return 1 if held_back else 0
 
 

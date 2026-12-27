@@ -145,6 +145,41 @@ class Collect(unittest.TestCase):
         self.assertIn("  span.dat.gold: no gold, load holds a NaN or an infinity", report)
         self.assertEqual(self.files(), ["cases/A/table.csv.moordyn.gold"])
 
+    def test_log_without_rows(self):
+        """A log that holds only its header, or nothing, is no gold."""
+        for text in ("time load\n", "time load\n\n", ""):
+            self.write(self.root / "build/A/span.dat", text)
+            report, held_back = self.collect("A")
+            self.assertTrue(held_back)
+            self.assertIn("  span.dat.gold: no gold, the run's span.dat holds no data rows", report)
+            self.assertFalse(self.out.exists())
+        self.write(self.root / "build/A/span.dat", "time load\n0 11\n")
+        self.assertFalse(self.collect("A")[1])
+        self.assertEqual(self.files(), ["cases/A/span.dat.gold"])
+
+    def test_totals(self):
+        """A run that agrees with its golds and fails on TOTALS gives nothing; one that stopped before says so."""
+        self.tests["A"]["TOTALS"] = "conductors/total.dat"
+        self.write(self.root / "build/A/conductor_run.txt", "agreed\n")
+        self.write(self.root / "build/A/span.dat", "time load\n0 10\n1 20.0\n")
+        report, held_back = self.collect("A")
+        self.assertFalse(held_back)
+        self.assertEqual(len(report), 1)
+        self.assertIn("The check of conductors/total.dat failed", report[0])
+        self.assertFalse(self.out.exists())
+        self.write(self.root / "build/A/conductor_run.txt", "ran\n")
+        self.assertIn("  conductors/total.dat: not checked, the test stopped before it", self.collect("A")[0])
+        self.assertNotIn("not checked", "\n".join(self.collect("B")[0]))
+
+    def test_shared_gold_of_a_failed_simulation(self):
+        """A test whose simulation failed has no say in the gold it shares."""
+        self.new_flow("2.0", "3.0")
+        (self.root / "build/B/conductor_run.txt").unlink()
+        report, held_back = self.collect("A", "B")
+        self.assertTrue(held_back)
+        self.assertIn("B: no golds, the simulation failed", report)
+        self.assertEqual(self.files(), ["golds/Flow/Header"])
+
     def test_nan_plotfile(self):
         """A plotfile with a NaN is no gold."""
         self.tests.pop("B")
@@ -192,7 +227,7 @@ class Collect(unittest.TestCase):
         (self.root / "build/A/conductor_run.txt").unlink()
         command = ["cmake"] + [f"-D{k}={v}" for k, v in self.tests["A"].items()] + ["-P", "/s/RunConductors.cmake"]
         listing = {"tests": [{"name": "A", "command": command}, {"name": "Restart", "command": ["cmake"]}]}
-        self.assertEqual(self.run_main(listing), (0, "No test failed\n"))
+        self.assertEqual(self.run_main(listing), (0, f"ctest has recorded no failed test in {self.root}\n"))
         self.write(self.root / "Testing/Temporary/LastTestsFailed.log", "3:Restart\n")
         status, output = self.run_main(listing, "--config", "Debug")
         self.assertEqual(status, 0)

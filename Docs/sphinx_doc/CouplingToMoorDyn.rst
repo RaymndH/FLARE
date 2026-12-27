@@ -74,7 +74,10 @@ across the line by the wind across the other line attached to it (on that
 line's weight, with the same lag), and that line runs straight down to it. Its saved state holds
 each line's swing angles, the last wind it was given, which sets the direction
 of the swing, and where the free and coupled points are, so a restored line is where
-the saved one was. The ``Linux GCC MoorDyn`` CI workflow builds the wrapper
+the saved one was. The stub does not solve the balance of forces at a free point, so the
+loads its lines put on towers and transformers need not add up to the weight of
+the conductors. They serve regression tests only; use MoorDyn-C for loads.
+The ``Linux GCC MoorDyn`` CI workflow builds the wrapper
 and runs the unit tests and the conductor tests (``ctest -L conductors``) against
 the stub in one job; a second job installs MoorDyn-C 2.7.1 with
 ``Structures/setup_moordyn.sh`` and runs them against the real library.
@@ -85,21 +88,30 @@ Conductor golds
 Some of the conductor tests compare a plotfile and the lines' and towers' logs
 with golds. The stub and MoorDyn-C have golds of their own:
 logs ending in ``.gold`` and ``.moordyn.gold``. When a change of the code changes
-an answer, both jobs of the workflow fail and each uploads what its runs wrote, in
-the artifacts ``conductor-golds-moordyn-stub`` and ``conductor-golds-moordyn-real``.
-The job's summary lists each changed file and the column that changed most. To
-replace the golds:
+an answer, one or both jobs of the workflow fail, and a job that fails on a gold
+uploads what its runs wrote, in the artifact ``conductor-golds-moordyn-stub`` or
+``conductor-golds-moordyn-real``. The stub's logs are compared to more digits, so a
+small change can fail its job alone. The job's summary lists each changed file and
+the column that changed most. To replace the golds:
 
 #. Find out why the answers changed. A difference may be a fault in the code.
-#. Download both artifacts and unpack them over the checkout; their paths start at
-   ``Tests/``. A plotfile gold that both hold is the same in the two.
-#. Read ``git diff --stat`` and commit only the files whose change is explained.
+#. Download the artifacts. For each plotfile they hold, delete the old one's
+   directory in ``Tests/ERFGoldFiles``, so that no file of it stays behind.
+#. Unpack the artifacts over the checkout; their paths start at ``Tests/``. A
+   plotfile gold that both hold is the same in the two.
+#. Read ``git status`` for new files and ``git diff --stat`` for changed ones, and
+   commit only the files whose change is explained.
+#. If ``Conductors_Capacities_TwoLevel`` or ``Conductors_Break_MidRun`` fails, set
+   their capacities again. These lie just below a tension in the stub's ``S1.dat``
+   of ``Conductors_TwoLevel``, and a small change of the flow moves the crossing. The
+   comment at the first test in ``Structures/Tests/ERFStructuresTests.cmake`` gives
+   the tensions; the tests after it use the same capacities.
 #. List the changed tests, and why they changed, in the pull request.
 
 ``Structures/Tests/collect_conductor_golds.py`` makes the same files from a local
-build after ``ctest -L conductors``. It leaves out a file with a NaN, a run that
-failed, and a plotfile on which the tests that share its gold disagree; the report
-then says so, and its exit status is 1.
+build after ``ctest -L conductors``. It leaves out a file with a NaN, a log
+without data rows, a run that failed, and a plotfile on which the tests that share
+its gold disagree; the report then says so, and its exit status is 1.
 
 FLARE's structures build with CMake only; the GNU make build does not compile
 them.

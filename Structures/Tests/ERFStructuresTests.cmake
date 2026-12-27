@@ -22,7 +22,12 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND AND NOT WIN32)
   add_test(NAME CollectConductorGolds
            COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/Structures/Tests/tests/test_collect_conductor_golds.py")
-  set_tests_properties(CollectConductorGolds PROPERTIES LABELS "unit;conductors" TIMEOUT 60 PROCESSORS 1)
+  set_tests_properties(CollectConductorGolds PROPERTIES LABELS "unit;conductors" TIMEOUT 300 PROCESSORS 1)
+  # What RunConductors.cmake checks after a run: shell scripts stand in for the simulation and fcompare.
+  add_test(NAME RunConductorsSelfTest
+           COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/Structures/Tests/tests/test_run_conductors.py"
+                   "${CMAKE_COMMAND}")
+  set_tests_properties(RunConductorsSelfTest PROPERTIES LABELS "unit;conductors" TIMEOUT 300 PROCESSORS 1)
 endif()
 
 # Power-line conductors (MoorDyn-C lines): single spans, circuits, towers and transformers,
@@ -40,7 +45,7 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   # ".moordyn.gold" for the real library). OPTIONS (space-separated key=value inputs) follow the deck
   # on the command line: a variant of the deck, such as the old forms of a model against golds of
   # their own. RunConductors.cmake compares the components of one
-  # vector, a tower's loads say, normwise (Tests/ConductorLogGroups.cmake).
+  # vector, a tower's loads say, normwise (Structures/Tests/ConductorLogGroups.cmake).
   function(add_test_conductors TEST_NAME TEST_FILES_DIR PLTFILE LOG GOLD_LOG SIGDIGITS PLOT_GOLD_NAME)
       cmake_parse_arguments(ATC "" "TOTALS;EXTRA_LOGS;GOLD_SUFFIX;OPTIONS" "" ${ARGN})
       setup_test()

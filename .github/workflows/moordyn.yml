@@ -62,8 +62,8 @@ jobs:
     - name: Install CCache
       run: Submodules/ERF/Submodules/AMReX/.github/workflows/dependencies/dependencies_ccache.sh
 
-    - name: Set Up Cache
-      uses: actions/cache@v6
+    - name: Restore CCache
+      uses: actions/cache/restore@v6
       with:
         path: ~/.cache/ccache
         key: ccache-${{ github.workflow }}-${{ github.job }}-git-${{ github.sha }}
@@ -102,6 +102,14 @@ jobs:
         ccache -s
         du -hs ~/.cache/ccache
 
+    - name: Save CCache
+      # here and not at the end of the job: a run whose golds changed fails, and the next push should not
+      # compile everything again
+      uses: actions/cache/save@v6
+      with:
+        path: ~/.cache/ccache
+        key: ccache-${{ github.workflow }}-${{ github.job }}-git-${{ github.sha }}
+
     - name: Report
       run: |
         egrep "Warning:|Error:|warning:|error:" ${{runner.workspace}}/build-output.txt \
@@ -129,7 +137,8 @@ jobs:
         OMPI_MCA_hwloc_base_binding_policy: none
       run: |
         # a build that lost FFT would register no gold test, and the rest would still pass
-        ctest -N -L conductors | grep "Conductors_Terrain"
+        ctest -N -L conductors | grep "Conductors_Terrain" \
+          || { echo "::error::No conductor gold test is registered. Did the build lose FFT?"; exit 1; }
         ctest -L conductors -j 4 --output-on-failure --no-tests=error
       working-directory: ${{runner.workspace}}/ERF/build
 
@@ -139,15 +148,18 @@ jobs:
       run: |
         {
           echo "### Conductor golds"
-          echo "What the failed gold tests changed. If the change is explained, the new golds are in the artifact"
-          echo "conductor-golds-moordyn-stub; the other MoorDyn job has its own. See \"Conductor golds\" in"
-          echo "Docs/sphinx_doc/CouplingToMoorDyn.rst."
+          echo "What the failed gold tests changed."
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
         python3 Structures/Tests/collect_conductor_golds.py \
           --build-dir "${{runner.workspace}}/ERF/build" --out "${{runner.workspace}}/conductor-golds" \
           2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || true
         echo '```' >> "$GITHUB_STEP_SUMMARY"
+        if [ -d "${{runner.workspace}}/conductor-golds" ]; then
+          echo "If the change is explained, the new golds are in the artifact conductor-golds-moordyn-stub. The other" \
+               "MoorDyn job has its own if it failed too. See \"Conductor golds\" in" \
+               "Docs/sphinx_doc/CouplingToMoorDyn.rst." >> "$GITHUB_STEP_SUMMARY"
+        fi
 
     - name: Upload Changed Conductor Golds
       if: failure() && steps.conductors.outcome == 'failure'
@@ -185,8 +197,8 @@ jobs:
     - name: Install CCache
       run: Submodules/ERF/Submodules/AMReX/.github/workflows/dependencies/dependencies_ccache.sh
 
-    - name: Set Up Cache
-      uses: actions/cache@v6
+    - name: Restore CCache
+      uses: actions/cache/restore@v6
       with:
         path: ~/.cache/ccache
         key: ccache-${{ github.workflow }}-${{ github.job }}-git-${{ github.sha }}
@@ -235,6 +247,14 @@ jobs:
         ccache -s
         du -hs ~/.cache/ccache
 
+    - name: Save CCache
+      # here and not at the end of the job: a run whose golds changed fails, and the next push should not
+      # compile everything again
+      uses: actions/cache/save@v6
+      with:
+        path: ~/.cache/ccache
+        key: ccache-${{ github.workflow }}-${{ github.job }}-git-${{ github.sha }}
+
     - name: Report
       run: |
         egrep "Warning:|Error:|warning:|error:" ${{runner.workspace}}/build-output.txt \
@@ -262,7 +282,8 @@ jobs:
         OMPI_MCA_hwloc_base_binding_policy: none
       run: |
         # a build that lost FFT would register no gold test, and the rest would still pass
-        ctest -N -L conductors | grep "Conductors_Terrain"
+        ctest -N -L conductors | grep "Conductors_Terrain" \
+          || { echo "::error::No conductor gold test is registered. Did the build lose FFT?"; exit 1; }
         ctest -L conductors -j 4 --output-on-failure --no-tests=error
       working-directory: ${{runner.workspace}}/ERF/build
 
@@ -272,15 +293,18 @@ jobs:
       run: |
         {
           echo "### Conductor golds"
-          echo "What the failed gold tests changed. If the change is explained, the new golds are in the artifact"
-          echo "conductor-golds-moordyn-real; the other MoorDyn job has its own. See \"Conductor golds\" in"
-          echo "Docs/sphinx_doc/CouplingToMoorDyn.rst."
+          echo "What the failed gold tests changed."
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
         python3 Structures/Tests/collect_conductor_golds.py \
           --build-dir "${{runner.workspace}}/ERF/build" --out "${{runner.workspace}}/conductor-golds" \
           2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || true
         echo '```' >> "$GITHUB_STEP_SUMMARY"
+        if [ -d "${{runner.workspace}}/conductor-golds" ]; then
+          echo "If the change is explained, the new golds are in the artifact conductor-golds-moordyn-real. The other" \
+               "MoorDyn job has its own if it failed too. See \"Conductor golds\" in" \
+               "Docs/sphinx_doc/CouplingToMoorDyn.rst." >> "$GITHUB_STEP_SUMMARY"
+        fi
 
     - name: Upload Changed Conductor Golds
       if: failure() && steps.conductors.outcome == 'failure'
