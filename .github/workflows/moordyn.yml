@@ -5,10 +5,10 @@ name: Linux GCC MoorDyn
 # installation needed) and against the real MoorDyn-C, installed with
 # Structures/setup_moordyn.sh. Both jobs run every unit test (the MoorDynSystem suite
 # answers from whichever library is linked), the SubDyn-reader suite on
-# two ranks, and the conductor tests (ctest -L conductors), whose decks are registered with FFT
-# only and so run in no other workflow. Where a conductor test differs from its gold, the job uploads what the run wrote, laid
-# out as the gold files (Structures/Tests/collect_conductor_golds.py): once the difference is
-# explained, the artifact's files are the new golds.
+# two ranks, and the conductor tests (ctest -L conductors). Those that compare with golds, and
+# most of their restart and start-up checks, need FFT and run in no other workflow. Where a
+# conductor test differs from its gold, the job uploads what the run wrote, laid out as the gold
+# files. Docs/sphinx_doc/CouplingToMoorDyn.rst says how to replace golds with them.
 
 on:
   push:
@@ -127,14 +127,23 @@ jobs:
       # Two tests of two ranks at a time. Open MPI would bind both to the same two cores.
       env:
         OMPI_MCA_hwloc_base_binding_policy: none
-      run: ctest -L conductors -j 4 --output-on-failure --no-tests=error
+      run: |
+        # a build that lost FFT would register no gold test, and the rest would still pass
+        ctest -N -L conductors | grep "Conductors_Terrain"
+        ctest -L conductors -j 4 --output-on-failure --no-tests=error
       working-directory: ${{runner.workspace}}/ERF/build
 
     - name: Collect Changed Conductor Golds
       if: failure() && steps.conductors.outcome == 'failure'
       shell: bash
       run: |
-        echo '```' >> "$GITHUB_STEP_SUMMARY"
+        {
+          echo "### Conductor golds"
+          echo "What the failed gold tests changed. If the change is explained, the new golds are in the artifact"
+          echo "conductor-golds-moordyn-stub; the other MoorDyn job has its own. See \"Conductor golds\" in"
+          echo "Docs/sphinx_doc/CouplingToMoorDyn.rst."
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
         python3 Structures/Tests/collect_conductor_golds.py \
           --build-dir "${{runner.workspace}}/ERF/build" --out "${{runner.workspace}}/conductor-golds" \
           2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || true
@@ -251,14 +260,23 @@ jobs:
       # Two tests of two ranks at a time. Open MPI would bind both to the same two cores.
       env:
         OMPI_MCA_hwloc_base_binding_policy: none
-      run: ctest -L conductors -j 4 --output-on-failure --no-tests=error
+      run: |
+        # a build that lost FFT would register no gold test, and the rest would still pass
+        ctest -N -L conductors | grep "Conductors_Terrain"
+        ctest -L conductors -j 4 --output-on-failure --no-tests=error
       working-directory: ${{runner.workspace}}/ERF/build
 
     - name: Collect Changed Conductor Golds
       if: failure() && steps.conductors.outcome == 'failure'
       shell: bash
       run: |
-        echo '```' >> "$GITHUB_STEP_SUMMARY"
+        {
+          echo "### Conductor golds"
+          echo "What the failed gold tests changed. If the change is explained, the new golds are in the artifact"
+          echo "conductor-golds-moordyn-real; the other MoorDyn job has its own. See \"Conductor golds\" in"
+          echo "Docs/sphinx_doc/CouplingToMoorDyn.rst."
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
         python3 Structures/Tests/collect_conductor_golds.py \
           --build-dir "${{runner.workspace}}/ERF/build" --out "${{runner.workspace}}/conductor-golds" \
           2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || true

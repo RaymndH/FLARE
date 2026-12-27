@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collect what failed conductor gold tests wrote, laid out as FLARE's gold files.
 
-    collect_conductor_golds.py --build-dir BUILD --out OUT [--ctest CTEST]
+    collect_conductor_golds.py --build-dir BUILD --out OUT [--config CONFIG] [--ctest CTEST]
 
 Run it after `ctest -L conductors`. It reads the failed tests from
 BUILD/Testing/Temporary/LastTestsFailed.log and, for each that Structures/Tests/RunConductors.cmake
@@ -10,17 +10,22 @@ difference, the plotfile's, so the changes of the logs behind it show only here.
 
 - A plotfile that fcompare finds different from its gold is copied to OUT/<the gold's path in the
   repository>, without job_info. Every test that shares the gold must have written the same
-  plotfile, to the tests' own tolerances: the script stops if one did not.
+  plotfile, to the tests' own tolerances: if one did not, the failed tests that share it give nothing.
 - A log whose text differs from its gold's is copied likewise, and the column that changed most is
   reported with its gold and new values.
-- A failed test whose run did not write all its files gives nothing, and the exit status is 1.
+- A test whose simulation failed or did not write all its files gives nothing, and neither does a
+  file that holds a NaN or an infinity.
+- ctest leaves its list of failures in place when a later run passes. A listed test that has passed
+  since is named and gives nothing.
 
-OUT can be copied over a checkout. The script changes no gold itself: a difference may be a fault
-in the code, so explain it before a gold is replaced.
+The exit status is 1 when a file was held back. OUT can be copied over a checkout; the stub's and
+MoorDyn-C's builds each give their own logs, so both are needed. The script changes no gold itself:
+a difference may be a fault in the code, so explain it before a gold is replaced.
 """
 
 import argparse
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -29,10 +34,11 @@ from pathlib import Path
 
 RUNNER = "RunConductors.cmake"
 NOT_IN_GOLDS = {"job_info"}
+RUN_STATE = "conductor_run.txt"  # RunConductors.cmake writes "ran", then "passed"
 
 
 def failed_names(build):
-    """Names in LastTestsFailed.log ("12:Name" per line); empty when the last run had no failure."""
+    """Names in LastTestsFailed.log ("12:Name" per line). ctest keeps the file when a later run passes."""
     log = build / "Testing" / "Temporary" / "LastTestsFailed.log"
     if not log.is_file():
         return set()
@@ -48,6 +54,12 @@ def gold_tests(listing):
             tests[test["name"]] = dict(word[2:].split("=", 1) for word in command
                                        if word.startswith("-D") and "=" in word)
     return tests
+
+
+def run_state(defs):
+    """"ran" (the simulation ended well), "passed" (all agreed), or "" (the simulation did not end well)."""
+    state = Path(defs["WORKING_DIRECTORY"]) / RUN_STATE
+    return state.read_text().strip() if state.is_file() else ""
 
 
 def plotfile_of(defs):
@@ -77,6 +89,19 @@ def read_table(path):
     return [re.split(r"[,\s]+", line.strip()) for line in path.read_text().splitlines()]
 
 
+def not_finite(path):
+    """The column of the first NaN or infinity in a log, or None."""
+    rows = read_table(path)
+    for row in rows[1:]:
+        for col, text in enumerate(row):
+            try:
+                if not math.isfinite(float(text)):
+                    return rows[0][col] if col < len(rows[0]) else f"column {col + 1}"
+            except ValueError:
+                pass
+    return None
+
+
 def largest_change(new, gold):
     """The column with the largest change relative to the column's largest gold magnitude."""
     rows_new, rows_gold = read_table(new), read_table(gold)
@@ -101,70 +126,100 @@ def largest_change(new, gold):
             f"({100 * parts[col]:.3g} % of the column's largest)")
 
 
-def collect(tests, failed, source, out):
-    """Copy the changed files of the failed tests to out; return (report lines, tests without files)."""
-    def in_out(gold):
-        return out / Path(gold).resolve().relative_to(source.resolve())
-
-    report, incomplete, new_golds = [], [], {}
-    for name, defs in tests.items():
-        if name not in failed:
+def new_plot_golds(tests, failed):
+    """Of the failed tests' plotfiles: ({gold: the test whose plotfile is the new one}, {gold: why there is none})."""
+    chosen, refused = {}, {}
+    for name in failed:
+        defs = tests[name]
+        gold, plotfile = Path(defs["PLOT_GOLD"]), plotfile_of(defs)
+        if gold in chosen or compare_plotfiles(defs, gold, plotfile)[0]:
             continue
+        chosen[gold] = name
+        # fcompare finds a NaN different from itself
+        same, output = compare_plotfiles(defs, plotfile, plotfile)
+        if not same:
+            refused[gold] = f"{name}'s plotfile does not compare equal to itself (a NaN, or fcompare failed):\n{output}"
+    # a new shared gold must suit all its tests, those that passed on the old one included
+    for name, defs in tests.items():
+        gold = Path(defs["PLOT_GOLD"])
+        if gold not in chosen or gold in refused or name == chosen[gold] or not run_state(defs):
+            continue
+        same, output = compare_plotfiles(defs, plotfile_of(tests[chosen[gold]]), plotfile_of(defs))
+        if not same:
+            refused[gold] = f"{name} and {chosen[gold]} share it but wrote different plotfiles:\n{output}"
+    return chosen, refused
+
+
+def collect(tests, failed, source, out):
+    """Copy the changed files of the failed tests to out; return (report lines, whether a file was held back)."""
+    def in_out(gold):
+        target = out / Path(gold).resolve().relative_to(source.resolve())
+        target.parent.mkdir(parents=True, exist_ok=True)
+        return target
+
+    report, held_back, complete = [], False, []
+    for name in (n for n in tests if n in failed):
+        defs = tests[name]
         needed = [plotfile_of(defs) / "Header"] + [new for new, _ in log_pairs(defs)]
         missing = [str(path) for path in needed if not path.is_file()]
-        if missing:
-            incomplete.append(name)
-            report.append(f"{name}: no golds, the run did not write {', '.join(missing)}")
+        if run_state(defs) == "passed":
+            report.append(f"{name}: no golds, it has passed since ctest listed it")
+        elif missing or not run_state(defs):
+            held_back = True
+            report.append(f"{name}: no golds, " + (f"the run did not write {', '.join(missing)}" if missing
+                                                   else "the simulation failed"))
+        else:
+            complete.append(name)
+
+    chosen, refused = new_plot_golds(tests, complete)
+    for gold, why in refused.items():
+        held_back = True
+        report.append(f"{gold.name}: no gold. {why}")
+    for name in complete:
+        defs = tests[name]
+        gold = Path(defs["PLOT_GOLD"])
+        if gold in refused:
+            report.append(f"{name}: no golds, see {gold.name}")
             continue
         report.append(f"{name}:")
-        plot_gold = Path(defs["PLOT_GOLD"])
-        if plot_gold in new_golds:
-            report.append(f"  {plot_gold.name}: changed, see {new_golds[plot_gold]}")
-        elif compare_plotfiles(defs, plot_gold, plotfile_of(defs))[0]:
-            report.append(f"  {plot_gold.name}: unchanged")
+        if chosen.get(gold) == name:
+            shutil.copytree(plotfile_of(defs), in_out(gold), ignore=lambda _, names: NOT_IN_GOLDS & set(names))
+            report.append(f"  {gold.name}: changed")
         else:
-            shutil.copytree(plotfile_of(defs), in_out(plot_gold),
-                            ignore=lambda _, names: NOT_IN_GOLDS & set(names))
-            new_golds[plot_gold] = name
-            report.append(f"  {plot_gold.name}: changed")
+            report.append(f"  {gold.name}: " + (f"changed, see {chosen[gold]}" if gold in chosen else "unchanged"))
         for new, gold in log_pairs(defs):
-            if gold.is_file() and new.read_text() == gold.read_text():
+            bad = not_finite(new)
+            if bad is not None:
+                held_back = True
+                report.append(f"  {gold.name}: no gold, {bad} holds a NaN or an infinity")
+            elif gold.is_file() and new.read_text() == gold.read_text():
                 report.append(f"  {gold.name}: unchanged")
-                continue
-            in_out(gold).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(new, in_out(gold))
-            report.append(f"  {gold.name}: {largest_change(new, gold) if gold.is_file() else 'new'}")
-
-    # a changed shared gold must suit all its tests, those that passed on the old one included
-    for name, defs in tests.items():
-        plot_gold = Path(defs["PLOT_GOLD"])
-        if plot_gold not in new_golds or name == new_golds[plot_gold] or name in incomplete:
-            continue
-        if not (plotfile_of(defs) / "Header").is_file():
-            report.append(f"{name}: did not run, so its plotfile was not checked against {new_golds[plot_gold]}'s")
-            continue
-        same, output = compare_plotfiles(defs, in_out(plot_gold), plotfile_of(defs))
-        if not same:
-            raise SystemExit(f"{name} and {new_golds[plot_gold]} share the gold {plot_gold.name} "
-                             f"but wrote different plotfiles:\n{output}")
-    return report, incomplete
+            else:
+                shutil.copyfile(new, in_out(gold))
+                report.append(f"  {gold.name}: {largest_change(new, gold) if gold.is_file() else 'new'}")
+    return report, held_back
 
 
 def main():
     """Read the arguments, collect, print the report."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--build-dir", type=Path, required=True)
+    parser.add_argument("--build-dir", type=Path, required=True, help="the build ctest ran in")
     parser.add_argument("--out", type=Path, required=True, help="a directory that does not exist yet")
-    parser.add_argument("--ctest", default="ctest")
+    parser.add_argument("--config", default="", help="the configuration (ctest -C), for a multi-config build")
+    parser.add_argument("--ctest", default="ctest", help="the ctest to call")
     args = parser.parse_args()
     if args.out.exists():
         parser.error(f"{args.out} exists: the files of two runs must not mix")
-    listing = subprocess.run([args.ctest, "--show-only=json-v1"], cwd=args.build_dir,
-                             stdout=subprocess.PIPE, text=True, check=True).stdout
-    source = Path(__file__).resolve().parents[2]
-    report, incomplete = collect(gold_tests(json.loads(listing)), failed_names(args.build_dir), source, args.out)
-    print("\n".join(report) if report else "No conductor gold test failed")
-    return 1 if incomplete else 0
+    failed = failed_names(args.build_dir)
+    command = [args.ctest, "--show-only=json-v1"] + (["-C", args.config] if args.config else [])
+    listing = subprocess.run(command, cwd=args.build_dir, stdout=subprocess.PIPE, text=True, check=True).stdout
+    tests = gold_tests(json.loads(listing))
+    report, held_back = collect(tests, failed, Path(__file__).resolve().parents[2], args.out)
+    others = sorted(failed - set(tests))
+    if others:
+        report.append("Failed tests that compare no gold, or that ctest lists without a command: " + ", ".join(others))
+    print("\n".join(report) if report else "No test failed")
+    return 1 if held_back else 0
 
 
 if __name__ == "__main__":

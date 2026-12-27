@@ -11,8 +11,11 @@
 # the gold <GOLD_DIR>/<file name><GOLD_SUFFIX>; a comma-separated table (.csv) is compared as a
 # whitespace-separated one.
 #
+# The run leaves its state in WORKING_DIRECTORY/conductor_run.txt for collect_conductor_golds.py:
+# "ran" once the simulation has ended well, "passed" once everything agrees; no file before.
+#
 # With OPTIONS (space-separated key=value inputs), the run takes them after the deck: a deck's
-# variant, such as its old forms of a model against golds written before the model changed.
+# variant, such as the old forms of a model against golds of their own.
 #
 # Variables: MPIEXEC, MPIEXEC_NUMPROC_FLAG, MPIEXEC_PREFLAGS, NRANKS, TEST_EXE, CONFIG, INPUT,
 # WORKING_DIRECTORY, FCOMPARE, PLTFILE, PLOT_GOLD, RTOL, ATOL, LOG, GOLD, SIGDIGITS, TOTALS,
@@ -61,7 +64,12 @@ erf_mpi_launcher_command(launch_one
     PREFLAGS "${MPIEXEC_PREFLAGS}" CONTEXT "RunConductors.cmake")
 
 set(log "${WORKING_DIRECTORY}/simulation.log")
-file(REMOVE "${WORKING_DIRECTORY}/${LOG}")
+set(run_state "${WORKING_DIRECTORY}/conductor_run.txt")
+separate_arguments(extra UNIX_COMMAND "${EXTRA_LOGS}")
+file(REMOVE "${run_state}" "${WORKING_DIRECTORY}/${LOG}")
+foreach(extra_log IN LISTS extra)
+    file(REMOVE "${WORKING_DIRECTORY}/${extra_log}")
+endforeach()
 file(REMOVE_RECURSE "${WORKING_DIRECTORY}/${PLTFILE}")
 separate_arguments(options UNIX_COMMAND "${OPTIONS}")
 execute_process(
@@ -74,6 +82,7 @@ if(NOT result EQUAL 0)
     file(READ "${log}" contents)
     message(FATAL_ERROR "RunConductors.cmake: the simulation failed (${result}):\n${contents}")
 endif()
+file(WRITE "${run_state}" "ran\n")
 
 # ---- plotfile against the gold ----
 execute_process(
@@ -100,7 +109,6 @@ message(STATUS "RunConductors: ${LOG} agrees with its gold (${nrows} rows), plot
 
 # ---- further logs against their golds ----
 if(DEFINED EXTRA_LOGS AND NOT "${EXTRA_LOGS}" STREQUAL "")
-    separate_arguments(extra UNIX_COMMAND "${EXTRA_LOGS}")
     foreach(extra_log IN LISTS extra)
         get_filename_component(extra_name "${extra_log}" NAME)
         set(extra_gold "${GOLD_DIR}/${extra_name}${GOLD_SUFFIX}")
@@ -178,3 +186,5 @@ if(DEFINED TOTALS AND NOT "${TOTALS}" STREQUAL "")
     endif()
     message(STATUS "RunConductors: the integrated source equals the force on the air in every row of ${TOTALS}")
 endif()
+
+file(WRITE "${run_state}" "passed\n")

@@ -38,8 +38,8 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   # whose source integral is checked; EXTRA_LOGS lists further logs (space separated), each
   # compared with the gold of its file name followed by GOLD_SUFFIX (".gold" for the stub,
   # ".moordyn.gold" for the real library). OPTIONS (space-separated key=value inputs) follow the deck
-  # on the command line: a variant of the deck, such as its old forms of a model against the golds
-  # written before the model changed. RunConductors.cmake compares the components of one
+  # on the command line: a variant of the deck, such as the old forms of a model against golds of
+  # their own. RunConductors.cmake compares the components of one
   # vector, a tower's loads say, normwise (Tests/ConductorLogGroups.cmake).
   function(add_test_conductors TEST_NAME TEST_FILES_DIR PLTFILE LOG GOLD_LOG SIGDIGITS PLOT_GOLD_NAME)
       cmake_parse_arguments(ATC "" "TOTALS;EXTRA_LOGS;GOLD_SUFFIX;OPTIONS" "" ${ARGN})
@@ -645,14 +645,14 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   # L1 must match their golds; the flow is Conductors_Terrain's, since nothing goes back into it. The
   # restart parity carries the towers' sway and the coupling's log across the checkpoint; its
   # checkpointing run goes on past the checkpoint (CHK_LEG_END), so the restart must drop those rows.
-  # The towers' old forms, for the legacy tests against the golds written before they changed.
+  # The towers' old forms, for the legacy tests, which have golds of their own (.legacy).
   set(_tower_drag_old_forms "conductors.lattice.diagonal_wind_factor=false conductors.lattice.arm_outside_shaft=false")
   set(_moving_logs "conductors/towers.dat conductors/tower_L1_t1_stats.csv")
   if(ERF_MOORDYN_USE_STUB)
     add_test_conductors(Conductors_MovingTowers Conductors_MovingTowers "plt00010" "conductors/L1_span2.dat"
                         "L1_span2.dat.gold" 8 Conductors_Terrain EXTRA_LOGS "${_moving_logs}" GOLD_SUFFIX ".gold")
     # the old forms of the one-mode towers (no wind-direction factor, the cross-arm's drag through the shaft at
-    # its height) give the towers' loads and sway and the span written before they changed
+    # its height), against their own golds of the towers' loads and sway and the span
     add_test_conductors(Conductors_MovingTowers_Legacy Conductors_MovingTowers "plt00010" "conductors/towers.dat"
                         "towers.dat.legacy.gold" 8 Conductors_Terrain
                         EXTRA_LOGS "conductors/L1_span2.dat conductors/tower_L1_t1_stats.csv" GOLD_SUFFIX ".legacy.gold"
@@ -722,7 +722,7 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
     add_test_conductors(Conductors_GeneratedTowers Conductors_GeneratedTowers "plt00010" "conductors/L1_span2.dat"
                         "L1_span2.dat.gold" 8 Conductors_Terrain EXTRA_LOGS "${_generated_logs}" GOLD_SUFFIX ".gold")
     # the old forms of the towers (no wind-direction factor, the cross-arm's drag through the shaft at its
-    # height, every generated angle at MSpin 0) give the towers' loads and sway written before they changed
+    # height, every generated angle at MSpin 0), against their own golds of the towers' loads and sway
     add_test_conductors(Conductors_GeneratedTowers_Legacy Conductors_GeneratedTowers "plt00010" "conductors/towers.dat"
                         "towers.dat.legacy.gold" 8 Conductors_Terrain
                         EXTRA_LOGS "conductors/tower_L1_t1_stats.csv" GOLD_SUFFIX ".legacy.gold"
@@ -864,7 +864,10 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   set_tests_properties(Conductors_SpansKeyAbort Conductors_AttachmentOutsideAbort Conductors_GeneratedFrameAbort
                        Conductors_MemberFileAbort Conductors_GustNeedsRANSAbort Conductors_GustKeyAbort
                        Conductors_GustPrescribedWindAbort Conductors_GustDragOnFlowAbort Conductors_GustEventTimeAbort
-                       Conductors_AnchorLevelMissingAbort
+                       Conductors_AnchorLevelMissingAbort Conductors_LineWidthNeedsDragAbort Conductors_TowerWidthAbort
+                       Conductors_Thermal_UnknownModelAbort Conductors_Thermal_MissingPropertyAbort
+                       Conductors_Thermal_RangeAbort Conductors_Thermal_TowersNeedModelAbort
+                       Conductors_Rating_NeedsModelAbort Conductors_Rating_RangeAbort
                        PROPERTIES LABELS "regression;conductors")
 endif()
 
