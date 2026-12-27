@@ -3752,7 +3752,7 @@ Limitations
   passes a knee point (about 70 to 120 °C) above which the aluminium carries no
   tension and the steel core's smaller expansion and stiffness govern, so above
   it a single :math:`\alpha_T` overstates the sag. USDA RUS Bulletin 1724E-152
-  puts it near 38 °C for 26/7 strands in distribution lines.
+  puts it near 38 °C for 26/7 strands.
 * MoorDyn-C keeps each segment's volume proportional to its length, so a
   lengthened span gains mass in proportion (about 1 % at +500 K); the bundled
   stub keeps the mass.

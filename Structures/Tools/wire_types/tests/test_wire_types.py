@@ -7,11 +7,12 @@
 Ampacity: the keys the tool writes, read back from its output, give the catalogs' printed
 ampacities through the IEEE Std 738-2023 heat balance written out here (no shared code).
 Sources: values that do not come from the catalogs' own tables: the Drake conductor of IEEE Std
-738-2023 4.6, and the diameters, weights and strengths of USDA RUS Bulletin 1724E-200, Appendix B.
+738-2023 4.6, the diameters, weights and strengths of USDA RUS Bulletin 1724E-200, Appendix B, and
+the stiffness and expansion of the Bureau of Reclamation's Transmission Line Design Manual.
 Table: relations every row must hold (the masses add up, the diameter fits the metal area, the
 resistance follows the aluminium area and rises with temperature as aluminium's does).
-Refused: every request out of range stops the tool, named; the two keys the catalogs do not give
-are left out, not guessed.
+Refused: every request out of range stops the tool, named; a stiffness or expansion that the
+table does not have is left out, not guessed.
 """
 import contextlib
 import importlib.util
@@ -160,13 +161,14 @@ class Sources(unittest.TestCase):
             k = keys(run("--type", f"ACSR/{code}", "--line", "L1")[1])
             self.assertAlmostEqual(k["axial_stiffness"][0] / (gpa * 1.0e3 * mm2), 1.0, delta=0.001, msg=code)
             self.assertEqual(k["thermal_expansion"], [per_c], msg=code)
-        # its sag example prints AE = 44 419 008 N for Bittern (p. 65)
+        # its sag example prints AE = 44 419 008 N for Bittern (p. 63)
         k = keys(run("--type", "ACSR/Bittern", "--line", "L1")[1])
         self.assertAlmostEqual(k["axial_stiffness"][0], 44419008.0, delta=0.0005 * 44419008.0)
         # Table B-12, EC aluminum
-        for key in wt.load():
-            if key.startswith("AAC/"):
-                self.assertEqual(keys(run("--type", key, "--line", "L1")[1])["thermal_expansion"], [23.0e-6])
+        for key, r in wt.load().items():
+            if key.startswith("AAC/") and r["thermal_expansion_per_C"]:
+                self.assertEqual(keys(run("--type", key, "--line", "L1")[1])["thermal_expansion"], [23.0e-6], key)
+        self.assertEqual(keys(run("--type", "AAC/Tulip", "--line", "L1")[1])["thermal_expansion"], [23.0e-6])
 
 
 class Table(unittest.TestCase):
@@ -198,6 +200,8 @@ class Table(unittest.TestCase):
                 three = r["stranding"] in ("45/7", "54/7")
                 low, high = (dc, dc + 0.04) if three else (dc - 0.025, dc + 0.002)
                 self.assertTrue(low < ratio < high, (low, ratio, high))
+                if "final_modulus_GPa" in v:
+                    self.assertTrue(50.0 < v["final_modulus_GPa"] < 110.0)
                 acsr = wt.load().get(f"ACSR/{r['code']}")
                 if r["family"] == "ACSS" and acsr:
                     # annealing lowers the strength of the same strands and core
@@ -219,8 +223,12 @@ class Table(unittest.TestCase):
                                ("0.0853", "", "are given together or not at all"),
                                (",530,,", ",530,", "number of columns"),
                                (",530,,", ",530,,,", "number of columns"),
-                               ("74.188", "x", "final_modulus_GPa must be a positive number or blank"),
-                               ("18.9e-6", "0", "thermal_expansion_per_C must be a positive number or blank"),
+                               ("74.188", "x", r"final_modulus_GPa must be in \[40, 210\] or blank"),
+                               ("74.188", "10760000", r"final_modulus_GPa must be in \[40, 210\] or blank"),
+                               ("18.9e-6", "0", r"thermal_expansion_per_C must be in \[1e-06, 0.0001\] or blank"),
+                               ("18.9e-6", "18.9", r"thermal_expansion_per_C must be in \[1e-06, 0.0001\] or blank"),
+                               ("final_modulus_GPa", "modulus", "no column final_modulus_GPa"),
+                               ("26/7", "26-Jul", "stranding must be like 37 or 26/7"),
                                ("stranding,", "strands,", "no column stranding"),
                                ("ACSR,Hawk", "ACSR,Linnet", "ACSR/Linnet appears twice"),
                                ("AAC,Tulip", "ACCC,Tulip", "unknown family"),
@@ -259,6 +267,13 @@ class Refused(unittest.TestCase):
         self.assertEqual(run("--list", *t[:2])[0], 2)
 
     def test_the_missing_keys_are_not_guessed(self):
+        for key, r in wt.load().items():
+            out = run("--type", key, "--line", "L1")[1]
+            for name, column in (("axial_stiffness", "final_modulus_GPa"),
+                                 ("thermal_expansion", "thermal_expansion_per_C")):
+                self.assertEqual(name in keys(out), r[column] != "", (key, name))
+            self.assertEqual("while the aluminium carries tension" in out,
+                             r["family"] == "ACSR" and r["thermal_expansion_per_C"] != "", key)
         for key, missing in (("ACSR/Drake", ()), ("AAC/Tulip", ("axial_stiffness",)),
                              ("AAAC/Flint", ("axial_stiffness", "thermal_expansion")),
                              ("ACSS/Drake", ("axial_stiffness", "thermal_expansion"))):
@@ -273,6 +288,20 @@ class Refused(unittest.TestCase):
         self.assertEqual((k["current"], k["max_operating_temperature"]), ([600.0], [90.0]))
         self.assertEqual((k["absorptivity"], k["emissivity"]), ([0.8], [0.7]))
         self.assertNotIn("current", keys(out))
+
+    def test_a_table_that_is_not_UTF_8_is_refused_by_name(self):
+        default = wt.load.__defaults__
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.csv")
+            with open(path, "wb") as f:
+                f.write(b"family,code\nACSR,Drak\xe9\n")
+            try:
+                wt.load.__defaults__ = (path,)
+                rc, out, err = run("--list")
+            finally:
+                wt.load.__defaults__ = default
+        self.assertEqual((rc, out), (1, ""))
+        self.assertTrue(err.startswith("wire_types: "), err)
 
     def test_the_list_holds_every_type(self):
         rc, out, _ = run("--list")

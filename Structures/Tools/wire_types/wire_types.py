@@ -40,7 +40,9 @@ POSITIVE = ("aluminum_area_in2", "total_area_in2", "diameter_in", "mass_lb_per_k
             "aluminum_mass_lb_per_kft", "rated_strength_lbf", "resistance_25C_ohm_per_kft",
             "resistance_75C_ohm_per_kft", "ampacity_75C_A")
 HOT = ("resistance_200C_ohm_per_kft", "ampacity_200C_A")       # both or neither
-OPTIONAL = ("final_modulus_GPa", "thermal_expansion_per_C")     # blank where no source gives it
+# blank where no source gives it; the ranges hold every aluminium and steel conductor and stop a value in other units
+OPTIONAL = {"final_modulus_GPa": (40.0, 210.0), "thermal_expansion_per_C": (1.0e-6, 1.0e-4)}
+STRANDING = re.compile(r"[0-9]+(/[0-9]+)?\Z")                    # 37 or 26/7; a spreadsheet makes 26-Jul of it
 STEEL = "steel_mass_lb_per_kft"                                 # 0 without a steel core
 # a name an inputs file can hold without quotes (FLARE itself refuses only commas)
 LINE_NAME = re.compile(r"[A-Za-z0-9_-]+\Z")
@@ -64,7 +66,7 @@ def load(path=TABLE):
     wires = {}
     with open(path, newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
-        for c in TEXT + POSITIVE + HOT + OPTIONAL + (STEEL,):
+        for c in TEXT + POSITIVE + HOT + tuple(OPTIONAL) + (STEEL,):
             if c not in (reader.fieldnames or ()):
                 raise WireError(f"{path}: no column {c}")
         for r in reader:
@@ -73,6 +75,8 @@ def load(path=TABLE):
                 raise WireError(f"{path}: {key}: the row does not have the header's number of columns")
             if r["family"] not in FAMILIES:
                 raise WireError(f"{path}: {key}: unknown family")
+            if not STRANDING.match(r["stranding"]):
+                raise WireError(f"{path}: {key}: stranding must be like 37 or 26/7, got '{r['stranding']}'")
             if key in wires:
                 raise WireError(f"{path}: {key} appears twice")
             if (r[HOT[0]] == "") != (r[HOT[1]] == ""):
@@ -80,9 +84,9 @@ def load(path=TABLE):
             for c in POSITIVE + (HOT if r[HOT[0]] else ()):
                 if not number(r[c]) > 0.0:
                     raise WireError(f"{path}: {key}: {c} must be a positive number, got '{r[c]}'")
-            for c in OPTIONAL:
-                if r[c] and not number(r[c]) > 0.0:
-                    raise WireError(f"{path}: {key}: {c} must be a positive number or blank, got '{r[c]}'")
+            for c, (low, high) in OPTIONAL.items():
+                if r[c] and not low <= number(r[c]) <= high:
+                    raise WireError(f"{path}: {key}: {c} must be in [{low:g}, {high:g}] or blank, got '{r[c]}'")
             if not number(r[STEEL]) >= 0.0:
                 raise WireError(f"{path}: {key}: {STEEL} must be a number >= 0, got '{r[STEEL]}'")
             wires[key] = r
@@ -163,7 +167,7 @@ def deck(key, row, line, absorptivity, emissivity, hot=False, axial_stiffness=No
         out.append(pair("axial_stiffness", f"{axial_stiffness:.6g}", "N; given with --axial-stiffness"))
     elif p["axial_stiffness"] is not None:
         out.append(pair("axial_stiffness", f"{p['axial_stiffness']:.4g}",
-                        f"N; {row['final_modulus_GPa']} GPa (final modulus, Bureau of Reclamation) x total area"))
+                        f"N; final modulus {row['final_modulus_GPa']} GPa x total area; source in README.md"))
     else:
         out.append(f"# {k}axial_stiffness: needed (N); not in the table, set it from a source")
     out += [
@@ -176,7 +180,7 @@ def deck(key, row, line, absorptivity, emissivity, hot=False, axial_stiffness=No
     if thermal_expansion is not None:
         out.append(pair("thermal_expansion", f"{thermal_expansion:.6g}", "1/K; given with --thermal-expansion"))
     elif p["thermal_expansion"] is not None:
-        out.append(pair("thermal_expansion", f"{p['thermal_expansion']:.4g}", "1/K; final, Bureau of Reclamation"
+        out.append(pair("thermal_expansion", f"{p['thermal_expansion']:.4g}", "1/K; source in README.md"
                         + ("; while the aluminium carries tension" if row["family"] == "ACSR" else "")))
     else:
         out.append(f"# {k}thermal_expansion: needed (1/K) with thermal_model = ieee738; "
@@ -228,7 +232,7 @@ def main(argv=None):
         key = find(wires, a.type)
         print("\n".join(deck(key, wires[key], a.line, a.absorptivity, a.emissivity, a.hot, a.axial_stiffness,
                              a.thermal_expansion, a.current, a.max_operating_temperature)))
-    except (WireError, OSError) as e:
+    except (WireError, OSError, UnicodeDecodeError, csv.Error) as e:
         print(f"wire_types: {e}", file=sys.stderr)
         return 1
     return 0

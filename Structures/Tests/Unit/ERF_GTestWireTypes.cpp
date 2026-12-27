@@ -44,9 +44,11 @@ std::vector<Row> wire_types ()
     std::vector<Row> rows;
     std::string line;
     if (!std::getline(f, line)) { return rows; }
+    if (line.rfind("\xEF\xBB\xBF", 0) == 0) { line.erase(0, 3); }     // the mark a spreadsheet's UTF-8 file starts with
     const std::vector<std::string> head = cells(line);
     while (std::getline(f, line)) {
         const std::vector<std::string> v = cells(line);
+        if (v.empty()) { continue; }
         EXPECT_EQ(v.size(), head.size()) << line;
         Row r;
         for (std::size_t i = 0; i < head.size() && i < v.size(); ++i) { r[head[i]] = v[i]; }

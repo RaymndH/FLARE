@@ -17,7 +17,8 @@ It is Python with the standard library only and runs no model.
 ## Files
 
 - `wire_types.py`: the tool.
-- `wire_types.csv`: the table, in the catalogs' units, so that a value can be checked against its source.
+- `wire_types.csv`: the table, in its sources' units, so that a value can be checked: the catalogs' inches,
+  pounds and ohm per 1000 ft, and GPa and 1/°C in the last two columns.
 - `tests/test_wire_types.py`: the tests.
 - `WireTypesTests.cmake`: the CTest registrations, included by `Tests/CTestList.cmake`.
 - `Structures/Tests/Unit/ERF_GTestWireTypes.cpp`: the model's own span rating against the table.
@@ -46,7 +47,9 @@ It is Python with the standard library only and runs no model.
   balance and the Drake example in the tests.
 
 A user needs no download. For another size, add a row to `wire_types.csv` from its catalog; the
-tests then check that row too.
+tests then check that row too. Fill the last two columns (`final_modulus_GPa`,
+`thermal_expansion_per_C`) from the *Transmission Line Design Manual*, or leave them blank; name any
+other source here.
 
 ## How to run
 
@@ -103,7 +106,8 @@ What to know before using them:
   and ACSS with the regular-strength MA2 core. It does not fall when the conductor is heated.
 - The final modulus is the slope of the unloading curve: that of a conductor that has already carried
   its highest tension. A new conductor stretches more on its first loading and then creeps; neither is
-  modelled.
+  modelled. Give `length` or `stringing_tension` for the final condition: with a new conductor's
+  stringing tension the model understates the later sag.
 - ACSR's expansion holds while aluminium and steel share the tension. In a hot conductor the steel
   carries it alone and expands less (11.5e-6 per °C), so the model then overstates the sag. Bulletin
   1724E-152 puts the change near 38 °C for 6/1 and 26/7 strands and near 75 °C for 18/1; it depends on
