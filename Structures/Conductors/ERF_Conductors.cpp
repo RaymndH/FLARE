@@ -158,6 +158,13 @@ Conductors::Conductors (ConductorInputs_t in, int anchor)
             diameters.push_back(static_cast<double>(s.diameter));
         }
         m_thermal = std::make_unique<erf_conductors::LineThermal>(names, diameters, m_in.diagnostics_dir);
+    } else {
+        for (const LineInputs& s : m_in.lines) {
+            if (ParmParse("conductors." + s.name).contains("max_operating_temperature")) {
+                Abort("conductors." + s.name + ".max_operating_temperature needs conductors.thermal_model = ieee738 (the heat "
+                      "balance the spans are rated with)");
+            }
+        }
     }
     if (erf_conductors::TowerThermal::selected() && !m_thermal) {
         Abort("conductors.thermal.towers = true needs conductors.thermal_model = ieee738 (the fire's sources and the air temperature "
@@ -2001,6 +2008,7 @@ Conductors::log_files () const
     f.push_back(m_in.diagnostics_dir + "/breaks.dat");
     f.push_back(m_in.diagnostics_dir + "/tower_failures.dat");
     if (m_thermal) { f.push_back(m_thermal->log_file()); }
+    if (m_thermal && m_thermal->rates()) { f.push_back(m_thermal->rating_log_file()); }
     if (m_tower_thermal) { for (const std::string& t : m_tower_thermal->log_files()) { f.push_back(t); } }
     return f;
 }
@@ -2432,6 +2440,11 @@ Conductors::restore (const std::string& dir)
     }
     // the logs continue from the checkpoint: rows a run wrote after it are dropped
     if (ParallelDescriptor::IOProcessor()) {
+        if (!(m_thermal && m_thermal->rates())) {
+            // a restart that does not rate its spans: no ratings of the earlier run are left as if they were this run's
+            std::error_code ec;
+            std::filesystem::remove(m_in.diagnostics_dir + "/conductor_rating.dat", ec);
+        }
         for (const std::string& f : log_files()) { erf_conductors::trim_log_after(f, m_time); }
         // the towers' and the gusts' rows carry the time their step starts at: the restarted run writes the row at m_time
         erf_conductors::trim_log_after(m_in.diagnostics_dir + "/towers.dat", m_time, true);
@@ -2791,6 +2804,11 @@ Conductors::advance (int lev, double time, double dt,
                 // likewise the temperature log of an earlier run with the thermal model
                 std::error_code ec;
                 std::filesystem::remove(m_in.diagnostics_dir + "/conductor_temperature.dat", ec);
+            }
+            if (!(m_thermal && m_thermal->rates())) {
+                // and the ratings of an earlier run that rated its spans
+                std::error_code ec;
+                std::filesystem::remove(m_in.diagnostics_dir + "/conductor_rating.dat", ec);
             }
             if (!m_tower_thermal) {
                 // and the towers' temperature logs of an earlier run that heated them

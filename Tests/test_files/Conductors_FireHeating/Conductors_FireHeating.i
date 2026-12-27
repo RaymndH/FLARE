@@ -96,3 +96,5 @@ conductors.S1.thermal_expansion       = 1.93e-5     # 1/K
 conductors.S1.current                 = 600.0       # A
 conductors.S1.resistance              = 7.283e-5 8.688e-5   # ohm/m at 25 and 75 C
 conductors.S1.resistance_temperatures = 25.0 75.0
+conductors.S1.max_operating_temperature = 300.0     # C: for the span's rating; at 100 C the disc alone
+                                                    # overheats the conductor and the rating is 0

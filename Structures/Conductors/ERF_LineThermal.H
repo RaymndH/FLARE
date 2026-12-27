@@ -87,6 +87,8 @@ struct LineThermalProps
     double current{0.0};             //!< I [A]
     std::array<double,2> resistance{{0.0, 0.0}};               //!< R at the two temperatures below [ohm/m]
     std::array<double,2> resistance_temperatures{{25.0, 75.0}}; //!< [C]
+    double max_operating_temperature{0.0}; //!< the conductor temperature the span ratings are for [C]
+    bool   max_operating_temperature_given{false}; //!< not given: the line's spans are not rated
 
     /** R(T) [ohm/m]: linear through the two points (IEEE Std 738-2023 eq 33). */
     double resistance_at (double T) const;
@@ -124,6 +126,21 @@ double heat_gain (const LineThermalProps& p, const ThermalSettings& s, double T,
  */
 double steady_temperature (const LineThermalProps& p, const ThermalSettings& s, double T_a, double V, double phi, double E_fire,
                            const std::string& where = std::string());
+
+/**
+ * The steady-state rating [A], IEEE Std 738-2023's heat balance (eq 3) solved for the current: the current that
+ * holds the conductor at T_max in the given weather, sqrt((q_c + q_r - q_s - q_f) / R(T_max)). The balance is heat_gain()'s, so a line that carries the rating has
+ * T_max as its steady temperature (steady_temperature() finds it for T_s = T_a, which it assumes). 0 when the weather alone heats the conductor to T_max or above. The
+ * line's own current is not used.
+ *
+ * @param[in] T_max  the conductor's temperature [C]
+ * The other arguments are heat_gain()'s.
+ */
+double steady_rating (const LineThermalProps& p, const ThermalSettings& s, double T_max, double T_a, double T_s, double V,
+                      double phi, double E_fire);
+
+/** A span's rating: the lowest of its nodes' [A], and the line's node (0-based) that sets it (the first on a tie). */
+struct SpanRating { double current{0.0}; unsigned node{0}; };
 
 /**
  * One backward-Euler step of the balance: the T at which m c_p (T - T_old) = dt heat_gain(T), with the air,
@@ -177,6 +194,10 @@ double span_mean (const std::vector<double>& v);
  * that node's number (0-based over the line's nodes), air temperature, wind speed, angle to the axis and fire
  * irradiance, the fire's largest irradiance on the span, the thermal strain and the reference temperature) and its
  * checkpoint <chk>/conductors/thermal.
+ *
+ * For the lines with a max_operating_temperature it also writes <diagnostics_dir>/conductor_rating.dat: per span and
+ * output step the rating with the fire's radiation and without it, each with the node that sets it and the weather
+ * there. The ratings read the balance's terms and change nothing in it; they have no state and no checkpoint.
  */
 class LineThermal
 {
@@ -248,10 +269,20 @@ public:
     void restore (const std::string& dir, std::vector<std::unique_ptr<ConductorLine>>& lines);
     /** The log this class writes, for Conductors::log_files() (trimmed to the restart time on a restart). */
     std::string log_file () const { return m_dir + "/conductor_temperature.dat"; }
+    /** Whether any line has a max_operating_temperature, so that its spans are rated. */
+    bool rates () const;
+    /** The ratings' log, written when rates(). */
+    std::string rating_log_file () const { return m_dir + "/conductor_rating.dat"; }
+    /**
+     * Span k's rating in the air, wind and (with_fire) fire irradiance of the last step, radiating to the surroundings
+     * temperature; only for a line with a max_operating_temperature, after a step (not from a checkpoint alone).
+     */
+    SpanRating span_rating (std::size_t line, int k, bool with_fire, const std::vector<std::unique_ptr<ConductorLine>>& lines) const;
 
 private:
     void set_lengths (std::vector<std::unique_ptr<ConductorLine>>& lines) const;
     void write_log (double time, const std::vector<std::unique_ptr<ConductorLine>>& lines, bool first) const;
+    void write_rating_log (double time, const std::vector<std::unique_ptr<ConductorLine>>& lines, bool first) const;
 
     ThermalSettings m_s;
     std::vector<std::string> m_names;

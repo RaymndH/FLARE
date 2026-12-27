@@ -10,7 +10,9 @@ above flat ground in still air at 300 K. FLARE's fire engine releases a prescrib
 burns). The coupling is passive, so the air stays at rest and at the sounding's temperature, and
 the conductor's temperature follows its heat balance alone. Each burning fire cell radiates 0.3 of
 its heat release from 2 m above the ground. The conductor starts at its steady temperature without
-the fire, heats under it, lengthens and sags.
+the fire, heats under it, lengthens and sags. The span is also rated at 300 C
+(`conductors.S1.max_operating_temperature`, `conductor_rating.dat`). That limit is a test value: at an
+operating limit of 100 C the disc's radiation alone overheats the conductor and the rating is 0.
 
 The same deck runs in three layouts of the fire and the lines on one or two levels. They also
 differ in which fire step the lines see first through ERF's fire view (`StructureStep::fire`,
@@ -31,7 +33,8 @@ erf-model/ERF#5018).
      IEEE 738-2023 terms written out in the script, radiating to surroundings at the node's first air
      temperature;
   4. from these, the hottest node and its temperature, the span's mean and reference temperatures, the
-     thermal strain of every row, and the sag at the end from the bundled MoorDyn stub's elastic parabola.
+     thermal strain of every row, and the sag at the end from the bundled MoorDyn stub's elastic parabola;
+  5. the span's rating of every row, with the fire's radiation and without it, and the node that sets it.
 
 ## Data and acknowledgements
 
@@ -61,7 +64,7 @@ pass `--dt 0.25 --fire-lags 0 --fire-dx 10` (lines on level 1) or `--dt 0.5 --fi
 The sag matches the stub's parabola to the printed digits in every run, and the strain to 1e-11.
 
 Tolerances: air temperature 1e-4 K (ERF's discrete hydrostatic balance differs from the formula by 2e-5 K),
-irradiance 1e-6 (the node positions carry ten digits), temperatures 1e-3 K, strain 1e-7, sag 1e-4 m. The run must heat the hottest node by at least 20 K and sag the
+irradiance 1e-6 (the node positions carry ten digits), temperatures 1e-3 K, strain 1e-7, sag 1e-4 m, ratings 1e-2 A. The run must heat the hottest node by at least 20 K and sag the
 span by at least 0.05 m, so that the checks cannot pass on a cold line.
 
 The steady temperature of 58.1 C is the 600 A Joule heating against natural convection and
@@ -73,5 +76,5 @@ alpha D E = 0.5 x 0.0281 m x 27 kW/m^2 = 380 W/m, about 0.29 K/s at the start.
 `Conductors_FireHeating`, `Conductors_FireHeating_LinesOnFinerLevel`,
 `Conductors_FireHeating_FireOnFinerLevel` (deck and check), `Conductors_FireHeating_Restart` (a
 checkpoint at 10 s, with the fire on: the temperature log and `S1.dat` must equal the uninterrupted
-run's) and `Conductors_Thermal_FireNeedsFractionAbort` (the deck without `radiative_fraction`), all
+run's, and so must the ratings) and `Conductors_Thermal_FireNeedsFractionAbort` (the deck without `radiative_fraction`), all
 with the stub, in `Structures/Tests/ERFStructuresTests.cmake`.

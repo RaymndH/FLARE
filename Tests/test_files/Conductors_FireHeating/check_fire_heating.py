@@ -12,7 +12,9 @@ The script recomputes, from the deck's numbers alone (no code shared with ERF), 
    the IEEE 738-2023 terms written out here (Joule heating with a linear resistance, forced and natural
    convection, radiation to surroundings at the node's first air temperature), in still air;
 4. from these, the hottest node's temperature, the span's mean (trapezoid) and reference temperatures, the
-   thermal strain, and the sag at the end from the bundled MoorDyn stub's elastic parabola.
+   thermal strain, and the sag at the end from the bundled MoorDyn stub's elastic parabola;
+5. the span's rating at --t-max in every row of conductor_rating.dat, with the fire's radiation and without it: the
+   lowest node's sqrt((losses - gains without current) / R(T_max)), and the node that sets it.
 
 Pure Python (no numpy). Exit status 0 when every check passes.
 """
@@ -81,6 +83,14 @@ def steady(a, Ta, V, phi, E):
 
 def implicit(a, Told, dt, Ta, V, phi, E, Ts=None):
     return root(lambda T: a.mcp * (T - Told) - dt * gain(a, T, Ta, V, phi, E, Ts), Told - 200.0, Told + 1000.0)
+
+
+def rating(a, Tmax, Ta, V, phi, E, Ts):
+    """The current that holds the conductor at Tmax [A]; 0 when the weather alone takes it there."""
+    R = a.R[0] + (a.R[1] - a.R[0]) * (Tmax - a.RT[0]) / (a.RT[1] - a.RT[0])
+    joule = a.current ** 2 * R
+    q = joule - gain(a, Tmax, Ta, V, phi, E, Ts)
+    return math.sqrt(q / R) if q > 0.0 else 0.0
 
 
 def air_temperature(z):
@@ -163,10 +173,12 @@ def main():
     p.add_argument("--mass", type=float, default=1.628)
     p.add_argument("--EA", type=float, default=3.0e7)
     p.add_argument("--rho-air", type=float, default=1.17)
+    p.add_argument("--t-max", type=float, default=300.0, help="max_operating_temperature [C]")
     p.add_argument("--min-rise", type=float, default=20.0, help="the hottest node must heat by at least this [K]")
     a = p.parse_args()
 
     rows = [l.split() for l in open(a.dir + "/conductors/conductor_temperature.dat") if not l.startswith("#")]
+    rated = [l.split() for l in open(a.dir + "/conductors/conductor_rating.dat") if not l.startswith("#")]
     nodes = {}
     for l in open(a.dir + "/S1_nodes.dat"):
         f = l.split()
@@ -176,7 +188,12 @@ def main():
     cells = fire_cells(a)
     nn = max(nodes[round(float(rows[0][0]) - a.dt, 9)]) + 1      # the span's nodes (no strings)
     bad = []
+    if len(rated) != len(rows):
+        bad.append("%d rating rows for %d temperature rows" % (len(rated), len(rows)))
+        rated = []
     T = Ts = None
+    worst = {"rating": 0.0, "rating without radiation": 0.0}
+    seen = []
     err = {"Ta": 0.0, "E": 0.0, "Tmax": 0.0, "Tmean": 0.0, "strain": 0.0}
     for n, r in enumerate(rows):
         t = float(r[0])
@@ -192,6 +209,19 @@ def main():
         E = [irradiance(a, cells, start[m], start[max(m - 1, 0)], start[min(m + 1, nn - 1)]) if fire_on else 0.0
              for m in range(nn)]
         T = [implicit(a, T[m], a.dt, Ta[m], 0.0, math.pi / 2, E[m], Ts[m]) for m in range(nn)]
+        if rated:
+            q = rated[n]
+            if abs(float(q[0]) - t) > 1e-9 or float(q[3]) != a.t_max:
+                bad.append("rating row %d: time %s, T_max %s" % (n, q[0], q[3]))
+                break
+            for key, col, node_col, e in (("rating", 4, 5, E), ("rating without radiation", 10, 11, [0.0] * nn)):
+                I = [rating(a, a.t_max, Ta[m], 0.0, math.pi / 2, e[m], Ts[m]) for m in range(nn)]
+                at = int(q[node_col])
+                worst[key] = max(worst[key], abs(float(q[col]) - min(I)))
+                # symmetric nodes tie to round-off: the logged node must be one of the lowest
+                if I[at] - min(I) > 1e-3:
+                    bad.append("rating row %d: node %d is not the lowest (%s)" % (n, at, key))
+            seen.append((float(q[4]), float(q[10])))
         hot = max(range(nn), key=lambda m: T[m])
         Tmean = (0.5 * (T[0] + T[-1]) + sum(T[1:-1])) / (nn - 1)
         strain = a.expansion * (Tmean - Tref)
@@ -211,6 +241,15 @@ def main():
         bad.append("reference temperature %s C, the calculation gives %.6f C" % (rows[-1][12], Tref))
     if T[hot] - T0[hot] < a.min_rise:
         bad.append("the hottest node heated by %.2f K only (at least %.1f)" % (T[hot] - T0[hot], a.min_rise))
+    for k in worst:
+        if worst[k] > 1e-2:
+            bad.append("%s: largest difference %.3e A (tolerance 1e-2)" % (k, worst[k]))
+    if seen and not 0.0 < seen[-1][0] < 0.95 * seen[-1][1]:
+        bad.append("the rating with the fire's radiation, %.2f A, must be above 0 and well below the %.2f A without it"
+                   % seen[-1])
+    if seen:
+        print("rating at %.0f C: %.3f A at the end, %.3f A without the fire's radiation; largest differences %.1e, %.1e A"
+              % (a.t_max, seen[-1][0], seen[-1][1], worst["rating"], worst["rating without radiation"]))
     # the sag at the last row, from the stub's parabola at the length of that row's strain
     s1 = [l.split() for l in open(a.dir + "/S1.dat") if not l.startswith("time")]
     last = s1[-1]
