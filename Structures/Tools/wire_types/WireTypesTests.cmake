@@ -6,11 +6,12 @@
 #   WireTypes_Ampacity  the keys as written give the catalogs' printed ampacities at 75 C, and at
 #                       200 C for ACSS, through the IEEE 738-2023 balance written out in the test
 #   WireTypes_Sources   Drake against IEEE Std 738-2023 4.6; the 21 ACSR, AAC and AAAC sizes against
-#                       USDA RUS Bulletin 1724E-200, Appendix B
+#                       USDA RUS Bulletin 1724E-200, Appendix B; stiffness and expansion against the
+#                       Bureau of Reclamation Transmission Line Design Manual
 #   WireTypes_Table     the masses, areas, diameters and resistances of every row agree with each
 #                       other; a damaged table is refused
-#   WireTypes_Refused   every request out of range stops the tool, named; the two keys the catalogs
-#                       do not give are left out
+#   WireTypes_Refused   every request out of range stops the tool, named; a stiffness or expansion
+#                       that no source gives is left out
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
   foreach(_wt_class Ampacity Sources Table Refused)

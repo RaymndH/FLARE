@@ -3685,7 +3685,8 @@ Five points on how to read it:
   know about releases, which ``breaks.dat`` lists.
 
 ``Structures/Tools/wire_types`` writes the inputs of 29 common ACSR, AAC, AAAC and
-ACSS conductors from a manufacturer's catalogs. In the catalogs' weather
+ACSS conductors from a manufacturer's catalogs, with the final modulus of ACSR and
+the thermal expansion of ACSR and AAC from Farr (1980). In the catalogs' weather
 :eq:`lt-rating` gives their printed ampacities within 0.5 %, at 200 °C with the
 resistance at 25 and 200 °C (the tool's ``--hot``).
 
@@ -3750,7 +3751,8 @@ Limitations
 * One expansion coefficient serves at every temperature. An ACSR conductor
   passes a knee point (about 70 to 120 °C) above which the aluminium carries no
   tension and the steel core's smaller expansion and stiffness govern, so above
-  it a single :math:`\alpha_T` overstates the sag.
+  it a single :math:`\alpha_T` overstates the sag. USDA RUS Bulletin 1724E-152
+  puts it near 38 °C for 26/7 strands in distribution lines.
 * MoorDyn-C keeps each segment's volume proportional to its length, so a
   lengthened span gains mass in proportion (about 1 % at +500 K); the bundled
   stub keeps the mass.
@@ -3825,7 +3827,8 @@ Verification of the thermal model
    * - ``WireTypes_*`` (CTests, Python)
      - The inputs the wire-type tool writes: the same ampacities from an independent
        balance, the Drake data of IEEE Std 738-2023, the 21 ACSR, AAC and
-       AAAC sizes against USDA RUS Bulletin 1724E-200, and every option's range.
+       AAAC sizes against USDA RUS Bulletin 1724E-200, the stiffness and expansion of the
+       8 ACSR sizes against Farr (1980), and every option's range.
    * - ``LineThermal.TheRatingAsTheLinesCurrentGivesTheLimitBack``
      - A line that carries its rating has :math:`T_{\max}` as its steady
        temperature with the surroundings at the air's temperature (:math:`10^{-8}` K), over 288 combinations of limit, weather
@@ -3858,6 +3861,10 @@ References
   ACSS. https://na.prysmian.com.
 * U.S. Department of Agriculture, Rural Utilities Service (2015). *Design Manual for
   High Voltage Transmission Lines*, Bulletin 1724E-200.
+* U.S. Department of Agriculture, Rural Utilities Service. *The Mechanics of Overhead
+  Distribution Line Conductors*, Bulletin 1724E-152.
+* Farr, H. H. (1980). *Transmission Line Design Manual*. U.S. Department of the
+  Interior, Water and Power Resources Service (Bureau of Reclamation), Denver.
 
 Tower steel temperature under a fire
 ------------------------------------

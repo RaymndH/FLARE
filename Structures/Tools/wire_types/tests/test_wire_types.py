@@ -150,6 +150,24 @@ class Sources(unittest.TestCase):
             self.assertAlmostEqual(k["mass_per_length"][0], lb_ft * 1.4881639, delta=0.01 * lb_ft * 1.488, msg=key)
             self.assertAlmostEqual(k["rated_breaking_strength"][0], lbf * 4.4482216, delta=0.0005 * lbf * 4.448, msg=key)
 
+    def test_bureau_of_reclamation_manual(self):
+        # Transmission Line Design Manual (1980), Tables C-1 (final modulus [GPa]), C-3 (total area [mm^2]) and
+        # B-12 and C-3 (final expansion [1/C])
+        for code, gpa, mm2, per_c in (("Linnet", 74.188, 198.2, 18.9e-6), ("Hawk", 74.188, 281.0, 18.9e-6),
+                                      ("Dove", 74.188, 327.9, 18.9e-6), ("Grosbeak", 74.188, 374.8, 18.9e-6),
+                                      ("Drake", 74.188, 468.5, 18.9e-6), ("Tern", 64.466, 430.7, 20.7e-6),
+                                      ("Bittern", 64.466, 689.0, 20.7e-6), ("Cardinal", 67.114, 546.1, 19.3e-6)):
+            k = keys(run("--type", f"ACSR/{code}", "--line", "L1")[1])
+            self.assertAlmostEqual(k["axial_stiffness"][0] / (gpa * 1.0e3 * mm2), 1.0, delta=0.001, msg=code)
+            self.assertEqual(k["thermal_expansion"], [per_c], msg=code)
+        # its sag example prints AE = 44 419 008 N for Bittern (p. 65)
+        k = keys(run("--type", "ACSR/Bittern", "--line", "L1")[1])
+        self.assertAlmostEqual(k["axial_stiffness"][0], 44419008.0, delta=0.0005 * 44419008.0)
+        # Table B-12, EC aluminum
+        for key in wt.load():
+            if key.startswith("AAC/"):
+                self.assertEqual(keys(run("--type", key, "--line", "L1")[1])["thermal_expansion"], [23.0e-6])
+
 
 class Table(unittest.TestCase):
     def test_every_row(self):
@@ -199,8 +217,10 @@ class Table(unittest.TestCase):
                                ("315.6,145.5", "315.6,x", "steel_mass_lb_per_kft must be a number >= 0"),
                                ("0.0853", "x", "resistance_200C_ohm_per_kft must be a positive number"),
                                ("0.0853", "", "are given together or not at all"),
-                               (",530,\n", "\n", "number of columns"),
-                               (",530,\n", ",530,,\n", "number of columns"),
+                               (",530,,", ",530,", "number of columns"),
+                               (",530,,", ",530,,,", "number of columns"),
+                               ("74.188", "x", "final_modulus_GPa must be a positive number or blank"),
+                               ("18.9e-6", "0", "thermal_expansion_per_C must be a positive number or blank"),
                                ("stranding,", "strands,", "no column stranding"),
                                ("ACSR,Hawk", "ACSR,Linnet", "ACSR/Linnet appears twice"),
                                ("AAC,Tulip", "ACCC,Tulip", "unknown family"),
@@ -239,11 +259,14 @@ class Refused(unittest.TestCase):
         self.assertEqual(run("--list", *t[:2])[0], 2)
 
     def test_the_missing_keys_are_not_guessed(self):
-        rc, out, _ = run("--type", "ACSR/Drake", "--line", "L1")
-        self.assertEqual(rc, 0)
-        for name in ("axial_stiffness", "thermal_expansion"):
-            self.assertNotIn(name, keys(out))
-            self.assertRegex(out, rf"(?m)^# conductors\.L1\.{name}: needed")
+        for key, missing in (("ACSR/Drake", ()), ("AAC/Tulip", ("axial_stiffness",)),
+                             ("AAAC/Flint", ("axial_stiffness", "thermal_expansion")),
+                             ("ACSS/Drake", ("axial_stiffness", "thermal_expansion"))):
+            rc, out, _ = run("--type", key, "--line", "L1")
+            self.assertEqual(rc, 0)
+            for name in ("axial_stiffness", "thermal_expansion"):
+                self.assertEqual(name not in keys(out), name in missing, (key, name))
+                self.assertEqual(f"# conductors.L1.{name}: needed" in out, name in missing, (key, name))
         k = keys(run("--type", "acsr/drake", "--line", "west_2", *NEW_KEYS, "--current", "600",
                      "--max-operating-temperature", "90", "--absorptivity", "0.8", "--emissivity", "0.7")[1], "west_2")
         self.assertEqual((k["axial_stiffness"], k["thermal_expansion"]), ([3.0e7], [1.9e-5]))

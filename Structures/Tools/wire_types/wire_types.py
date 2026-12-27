@@ -2,15 +2,17 @@
 """Conductor inputs for common bare wire types (standard library only).
 
 Reads wire_types.csv beside this file (sizes of ACSR, AAC, AAAC and ACSS from the manufacturer's
-catalogs, in the catalogs' units) and writes the conductors.<line>.* keys of one line in SI units:
+catalogs, in the catalogs' units, with the final modulus and the thermal expansion from a Bureau of
+Reclamation manual) and writes the conductors.<line>.* keys of one line in SI units:
 
     python3 wire_types.py --list
     python3 wire_types.py --type ACSR/Drake --line L1
 
 The sources, the conversions and what the table leaves out are in README.md beside this file. The
-catalogs give no axial stiffness and no thermal expansion: without --axial-stiffness and
---thermal-expansion the two keys are written as comments for the user to set. In a deck that
-already describes the line, delete its old conductor keys first: the last value of a key is used.
+sources give no stiffness for AAC, AAAC and ACSS and no thermal expansion for AAAC and ACSS: without
+--axial-stiffness and --thermal-expansion these keys are written as comments for the user to set. In
+a deck that already describes the line, delete its old conductor keys first: the last value of a key
+is used.
 """
 import argparse
 import csv
@@ -38,6 +40,7 @@ POSITIVE = ("aluminum_area_in2", "total_area_in2", "diameter_in", "mass_lb_per_k
             "aluminum_mass_lb_per_kft", "rated_strength_lbf", "resistance_25C_ohm_per_kft",
             "resistance_75C_ohm_per_kft", "ampacity_75C_A")
 HOT = ("resistance_200C_ohm_per_kft", "ampacity_200C_A")       # both or neither
+OPTIONAL = ("final_modulus_GPa", "thermal_expansion_per_C")     # blank where no source gives it
 STEEL = "steel_mass_lb_per_kft"                                 # 0 without a steel core
 # a name an inputs file can hold without quotes (FLARE itself refuses only commas)
 LINE_NAME = re.compile(r"[A-Za-z0-9_-]+\Z")
@@ -61,7 +64,7 @@ def load(path=TABLE):
     wires = {}
     with open(path, newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
-        for c in TEXT + POSITIVE + HOT + (STEEL,):
+        for c in TEXT + POSITIVE + HOT + OPTIONAL + (STEEL,):
             if c not in (reader.fieldnames or ()):
                 raise WireError(f"{path}: no column {c}")
         for r in reader:
@@ -77,6 +80,9 @@ def load(path=TABLE):
             for c in POSITIVE + (HOT if r[HOT[0]] else ()):
                 if not number(r[c]) > 0.0:
                     raise WireError(f"{path}: {key}: {c} must be a positive number, got '{r[c]}'")
+            for c in OPTIONAL:
+                if r[c] and not number(r[c]) > 0.0:
+                    raise WireError(f"{path}: {key}: {c} must be a positive number or blank, got '{r[c]}'")
             if not number(r[STEEL]) >= 0.0:
                 raise WireError(f"{path}: {key}: {STEEL} must be a number >= 0, got '{r[STEEL]}'")
             wires[key] = r
@@ -101,7 +107,10 @@ def properties(row, hot=False):
     temps = (25, 200) if hot else (25, 75)
     aluminum = float(row["aluminum_mass_lb_per_kft"]) * LB / KFT
     steel = float(row[STEEL]) * LB / KFT
+    modulus, expansion = (float(row[c]) if row[c] else None for c in OPTIONAL)
     return {
+        "axial_stiffness": modulus and modulus * 1.0e9 * float(row["total_area_in2"]) * INCH ** 2,
+        "thermal_expansion": expansion,
         "diameter": float(row["diameter_in"]) * INCH,
         "mass_per_length": float(row["mass_lb_per_kft"]) * LB / KFT,
         "rated_breaking_strength": float(row["rated_strength_lbf"]) * LBF,
@@ -150,10 +159,13 @@ def deck(key, row, line, absorptivity, emissivity, hot=False, axial_stiffness=No
         pair("rated_breaking_strength", f"{p['rated_breaking_strength']:.4g}",
              f"N; {catalog}, {row['rated_strength_lbf']} lbf; turns the capacity check on"),
     ]
-    if axial_stiffness is None:
-        out.append(f"# {k}axial_stiffness: needed (N); not in the catalog, set it from a source")
-    else:
+    if axial_stiffness is not None:
         out.append(pair("axial_stiffness", f"{axial_stiffness:.6g}", "N; given with --axial-stiffness"))
+    elif p["axial_stiffness"] is not None:
+        out.append(pair("axial_stiffness", f"{p['axial_stiffness']:.4g}",
+                        f"N; {row['final_modulus_GPa']} GPa (final modulus, Bureau of Reclamation) x total area"))
+    else:
+        out.append(f"# {k}axial_stiffness: needed (N); not in the table, set it from a source")
     out += [
         pair("absorptivity", f"{absorptivity:g}", "assumed; the catalogs' ampacities use 0.5"),
         pair("emissivity", f"{emissivity:g}", "assumed; the catalogs' ampacities use 0.5"),
@@ -161,10 +173,14 @@ def deck(key, row, line, absorptivity, emissivity, hot=False, axial_stiffness=No
              f"J/(m K); {CP_ALUMINUM:g} x aluminium" +
              (f" + {CP_STEEL:g} x steel" if float(row[STEEL]) > 0.0 else "") + " mass"),
     ]
-    if thermal_expansion is None:
-        out.append(f"# {k}thermal_expansion: needed (1/K) with thermal_model = ieee738; not in the catalog, set it from a source")
-    else:
+    if thermal_expansion is not None:
         out.append(pair("thermal_expansion", f"{thermal_expansion:.6g}", "1/K; given with --thermal-expansion"))
+    elif p["thermal_expansion"] is not None:
+        out.append(pair("thermal_expansion", f"{p['thermal_expansion']:.4g}", "1/K; final, Bureau of Reclamation"
+                        + ("; while the aluminium carries tension" if row["family"] == "ACSR" else "")))
+    else:
+        out.append(f"# {k}thermal_expansion: needed (1/K) with thermal_model = ieee738; "
+                   f"not in the table, set it from a source")
     out += [
         pair("resistance", " ".join(f"{r:.4g}" for r in p["resistance"]), f"ohm/m, 60 Hz; {catalog}"),
         pair("resistance_temperatures", f"{t[0]:g} {t[1]:g}", "C"),
@@ -196,8 +212,8 @@ def main(argv=None):
     ap.add_argument("--absorptivity", type=float, default=0.5, help="[0, 1] (default 0.5)")
     ap.add_argument("--emissivity", type=float, default=0.5, help="[0, 1] (default 0.5)")
     ap.add_argument("--hot", action="store_true", help="ACSS, above 100 C: the resistance at 25 and 200 C instead of 25 and 75 C")
-    ap.add_argument("--axial-stiffness", type=float, help="N, positive")
-    ap.add_argument("--thermal-expansion", type=float, help="1/K, [0, 1e-4]")
+    ap.add_argument("--axial-stiffness", type=float, help="N, positive (default: the table's, where it has one)")
+    ap.add_argument("--thermal-expansion", type=float, help="1/K, [0, 1e-4] (default: the table's, where it has one)")
     ap.add_argument("--current", type=float, help="A, [0, 1e5]")
     ap.add_argument("--max-operating-temperature", type=float, help="C, [0, 300]: rates the line's spans; "
                     "needs conductors.thermal_model = ieee738")
