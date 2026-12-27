@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <fstream>
+#include <iomanip>
 #include <sstream>
 #include <vector>
 
@@ -212,17 +213,18 @@ FarsiteWindWriter::write_grids (const MultiFab& wind_ref, Real time, int step)
         // by a tab (WindNinja's write_fpGridData), speed 2 decimals, angle 0.
         auto write_asc = [&](const std::string& name, const std::vector<double>& val, int decimals) {
             const std::string path = m_p.dir + "/" + name;
-            std::FILE* f = std::fopen(path.c_str(), "w");
-            if (f == nullptr) { FileOpenFailed(path); }
-            const std::string hdr = farsite_winds::asc_header(m_ncols, m_nrows, m_xll, m_yll, m_cellsize);
-            std::fputs(hdr.c_str(), f);
+            std::ofstream f(path, std::ios::trunc);
+            if (!f.good()) { FileOpenFailed(path); }
+            f << farsite_winds::asc_header(m_ncols, m_nrows, m_xll, m_yll, m_cellsize);
+            f << std::fixed << std::setprecision(decimals);
             for (int J = m_nrows - 1; J >= 0; --J) {
                 for (int I = 0; I < m_ncols; ++I) {
-                    std::fprintf(f, "%.*lf\t", decimals, val[static_cast<std::size_t>(J) * m_ncols + I]);
+                    f << val[static_cast<std::size_t>(J) * m_ncols + I] << '\t';
                 }
-                std::fputs("\n", f);
+                f << '\n';
             }
-            if (std::fclose(f) != 0) { FileOpenFailed(path); }
+            f.close();
+            if (!f) { FileOpenFailed(path); }
             if (!m_prj_text.empty()) {
                 const std::string prj = m_p.dir + "/" + name.substr(0, name.size() - 4) + ".prj";
                 std::ofstream pf(prj, std::ios::trunc);

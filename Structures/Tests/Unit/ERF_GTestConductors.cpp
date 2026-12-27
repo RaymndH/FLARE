@@ -1999,11 +1999,11 @@ TEST(Conductors, EachLineAndTowerSpreadsItsDragWithItsOwnWidth)
         EXPECT_LE(d.norm0(), tight * std::max(scale, ref->norm0()));
     }
     // and not those of one width for all: each choice a mutant would make moves the source by much more
-    for (const Real one : {Real(0.8), Real(1.2), Real(1.6)}) {
-        const auto other = sources(std::vector<Real>(eps.size(), one * dx));
+    for (const Real width : {Real(0.8), Real(1.2), Real(1.6)}) {
+        const auto other = sources(std::vector<Real>(eps.size(), width * dx));
         amrex::MultiFab d(sy.boxArray(), sy.DistributionMap(), 1, 0);
         amrex::MultiFab::LinComb(d, Real(1.0), sy, 0, Real(-1.0), other[1], 0, 0, 1, 0);
-        EXPECT_GT(d.norm0(), Real(0.01) * scale) << "one width of " << one << " cells for every node";
+        EXPECT_GT(d.norm0(), Real(0.01) * scale) << "one width of " << width << " cells for every node";
     }
     // the swapped mapping, the line's width on the towers and the type's on the line, differs too
     {
