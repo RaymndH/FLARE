@@ -290,7 +290,7 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
       endforeach()
       add_test_restart_parity(Conductors_FireHeating_Restart Conductors_FireHeating 20 40
           COMMON_OPTIONS "erf.plot_file_1=plt erf.plot_vars_1=density theta x_velocity"
-          DATALOG "conductors/conductor_temperature.dat S1.dat" DATALOG_SIGDIGITS 10 CHK_LEG_END 40)
+          DATALOG "conductors/conductor_temperature.dat conductors/conductor_rating.dat S1.dat" DATALOG_SIGDIGITS 10 CHK_LEG_END 40)
       set_tests_properties(Conductors_FireHeating_Restart PROPERTIES LABELS "regression;restart-parity;conductors;fire")
       # A lattice tower that bends as a generated frame (310 members), heated by a prescribed fire disc under it
       # (conductors.thermal.towers, EN 1993-1-2), in still air with passive coupling. check_tower_heating.py
@@ -353,6 +353,13 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   add_test_abort(Conductors_Thermal_RangeAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
       Conductors_PrescribedWind.i "conductors.S1.absorptivity must be in .0, 1."
       "conductors.thermal_model=ieee738 conductors.S1.absorptivity=1.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5")
+  # The span ratings: without the thermal model, and a limit out of range
+  add_test_abort(Conductors_Rating_NeedsModelAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
+      Conductors_PrescribedWind.i "conductors.S1.max_operating_temperature needs conductors.thermal_model = ieee738"
+      "conductors.S1.max_operating_temperature=100")
+  add_test_abort(Conductors_Rating_RangeAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
+      Conductors_PrescribedWind.i "conductors.S1.max_operating_temperature must be in .0, 300."
+      "conductors.thermal_model=ieee738 conductors.S1.absorptivity=0.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5 conductors.S1.max_operating_temperature=400")
   # The towers' heating: without the conductors' thermal model, without a frame tower, with a type's steel_temperature,
   # a value out of range, and a member that reaches 1200 C (a fire 500 times the case's).
   add_test_abort(Conductors_Thermal_TowersNeedModelAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
