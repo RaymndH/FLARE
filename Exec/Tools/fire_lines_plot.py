@@ -11,7 +11,8 @@ Reads plt_fire_*, conductors/conductor_temperature.dat, conductors/tower_*_membe
 lines_meta.json in run_dir. Writes into out_dir:
   <case>_map_final.png   burned area by arrival time over imagery, the lines coloured by their peak temperature
   <case>_map.mp4         the same through the run, the lines coloured by their current temperature
-  <case>_line_T.png      hottest span of each line and hottest tower member against time
+  <case>_line_T.png      hottest span of each line and hottest tower member against time, with the lines' damage
+                         limits (wire_limit_C, steel_limit_C in lines_meta.json; fire_lines_limits.py)
   <case>_spans.csv       per span: case, line, span, length_m, peak_T_C, peak_fire_flux_W_m2, closest_burn_m,
                          fire_dx_m (the fire cell size)
   <case>_towers.csv      per tower: case, line, tower, x, y, peak_steel_T_C, closest_burn_m
@@ -27,6 +28,8 @@ import rasterio
 from rasterio.transform import from_origin
 from rasterio.warp import reproject, Resampling
 from pyproj import Transformer
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))     # also under python -I
+import fire_lines_limits
 
 ap = argparse.ArgumentParser()
 ap.add_argument("case"); ap.add_argument("run"); ap.add_argument("basemap"); ap.add_argument("out")
@@ -54,7 +57,10 @@ os.makedirs(a.out, exist_ok=True)
 TITLE = a.title or a.case
 DOM = json.load(open(a.domain))
 L = float(DOM["domain_m"])
-meta = json.load(open(os.path.join(a.run, "lines_meta.json")))
+try:
+    meta, LIMITS = fire_lines_limits.load(os.path.join(a.run, "lines_meta.json"))
+except ValueError as e:
+    sys.exit(str(e))
 T_IGN = float([l for l in open(os.path.join(a.run, 'ignitions_spinup.csv')) if not l.startswith('#')][0].split()[0])
 IGN = DOM.get("ignition") or DOM["ignitions"][0]
 
@@ -110,7 +116,6 @@ def miles_axes(ax):
 def F(c):
     """deg C -> deg F (plots are in F for a US audience; the run and the csv files stay in C)."""
     return np.asarray(c) * 9.0 / 5.0 + 32.0
-WIRE_FLAG_F = F(100.0)        # the chosen 100 C wire flag (fire_lines_fragility.py), not a rating
 norm = plt.Normalize(TLO_F, TMAX_F); cmapL = plt.get_cmap("plasma")
 ext = [0, L / 1000, 0, L / 1000]
 
@@ -169,6 +174,7 @@ for pf in files[::a.every]:
     if t < T_IGN:
         continue
     draw(ds, span_T(t), f"{fr}/f_{k:04d}.png", f"{(t - T_IGN) / 60:4.0f} min after ignition"); k += 1
+n_frames = k
 ds = yt.load(files[-1])
 at, dx = draw(ds, {kk: v[0] for kk, v in peak.items()}, os.path.join(a.out, f"{a.case}_map_final.png"),
               "lines: peak temperature")
@@ -202,7 +208,7 @@ with open(os.path.join(a.out, f"{a.case}_towers.csv"), "w") as f:
         f.write(f"{a.case},{ln},{k},{p[0]:.0f},{p[1]:.0f},{Tm.max():.2f},{d:.0f}\n")
 
 # ---------------------------------------------------------------- movie (optional: needs ffmpeg)
-if shutil.which("ffmpeg") and k > 0:
+if shutil.which("ffmpeg") and n_frames > 0:
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "4", "-i", f"{fr}/f_%04d.png",
                     "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
                     os.path.join(a.out, f"{a.case}_map.mp4")], check=True)
@@ -220,12 +226,19 @@ for m in meta:
     if tw:
         t0 = tw[0][0]; Tt = np.max([np.interp(t0, tt, Tm) for tt, Tm in tw], axis=0)
         axs[1].plot((t0 - T_IGN) / 60, F(Tt), label=f"{m['name']}: hottest tower member")
-axs[0].axhline(WIRE_FLAG_F, color="k", ls="--", lw=1.2)
-axs[0].text(0.02, WIRE_FLAG_F, f" damage flag {WIRE_FLAG_F:.0f} °F (chosen, not a rating)", transform=axs[0].get_yaxis_transform(),
-            va="bottom", fontsize=8)
-axs[0].set_ylim(top=max(axs[0].get_ylim()[1], WIRE_FLAG_F * 1.08))
-axs[1].text(0.02, 0.97, f"steel loses strength above {F(400.0):.0f} °F (EN 1993-1-2)", transform=axs[1].transAxes,
-            va="top", fontsize=8)
+wire_flags = fire_lines_limits.distinct(LIMITS, "wire_limit_C")
+for v, names in wire_flags:
+    names = f" ({', '.join(names)})" if len(wire_flags) > 1 else ""
+    axs[0].axhline(F(v), color="k", ls="--", lw=1.2)
+    axs[0].text(0.02, F(v), f" damage flag{names} {F(v):.0f} °F (chosen, not a rating)", transform=axs[0].get_yaxis_transform(),
+                va="bottom", fontsize=8)
+axs[0].set_ylim(top=max(axs[0].get_ylim()[1], F(wire_flags[-1][0]) * 1.08))
+steel_default = fire_lines_limits.KEYS["steel_limit_C"][0]
+steel = [f"steel loses strength above {F(steel_default):.0f} °F (EN 1993-1-2)"]
+steel_flags = fire_lines_limits.distinct({m["name"]: LIMITS[m["name"]] for m in meta if m.get("frames")}, "steel_limit_C")
+if any(v != steel_default for v, _ in steel_flags):
+    steel += [f"steel damage flag ({', '.join(names)}) {F(v):.0f} °F" for v, names in steel_flags]
+axs[1].text(0.02, 0.97, "\n".join(steel), transform=axs[1].transAxes, va="top", fontsize=8)
 axs[0].set_ylabel("conductor temperature [°F]"); axs[1].set_ylabel("tower steel temperature [°F]")
 for x in axs:
     x.set_xlabel("minutes after ignition"); x.set_xlim(left=-5); x.grid(alpha=0.3); x.legend(fontsize=8, loc="center left")

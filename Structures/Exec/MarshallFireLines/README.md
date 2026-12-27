@@ -40,16 +40,17 @@ The setup:
 | File | What it is |
 |---|---|
 | `inputs` | the deck; the conductor block (from the `TRANSMISSION LINES` banner on) is the output of `fire_lines_towers.py` |
-| `lines_config.json` | the two OpenStreetMap ways, the box each is cut to, the shortest span, and which line has frame towers |
+| `lines_config.json` | the two OpenStreetMap ways, the box each is cut to, the shortest span, which line has frame towers, and (optional) each line's damage limits |
 | `osm_lines.json` | OpenStreetMap power lines in domain metres (output of `osm_power_lines.py`; ODbL, see below) |
-| `lines_meta.json` | the picked towers: points, heights, span lengths and still-air clearances |
+| `lines_meta.json` | the picked towers: points, heights, span lengths, still-air clearances and any damage limits |
 | `inflow_hrrr.txt` | inflow profile `z u v T` above the ground (output of `hrrr_profile.py`, mean of 3 columns) |
 | `sounding_hrrr.txt` | ERF input sounding from the same columns, with the moisture column set to zero |
 | `ignitions_spinup.csv` | the ignition schedule (`erf.fire.ignition.schedule_file`) |
 | `case.py` | `prepare` builds a run directory; `post` makes the figures and the summary |
 
 Shared tools in `Exec/Tools/`: `hrrr_profile.py`, `osm_power_lines.py`, `fire_lines_towers.py`,
-`make_landfire_fuel_map.py`, `fire_lines_plot.py`, `fire_lines_fragility.py`, `fire_head_distance.py`.
+`make_landfire_fuel_map.py`, `fire_lines_plot.py`, `fire_lines_fragility.py`,
+`fire_lines_limits.py`, `fire_head_distance.py`.
 
 ## Data and acknowledgements
 
@@ -113,6 +114,21 @@ and the 8 m is measured over the higher of that surface and the terrain file; se
 `post` writes into `run/figs/`: the burned-area map with the lines coloured by their peak temperature, a movie
 (needs ffmpeg), the line and tower temperatures against time, per-span and per-tower CSV files,
 `summary.json`, the fragility figure and the head distance.
+
+The damage flags use the limits of each line. Both are optional keys of a line in `lines_config.json`
+(`Exec/Tools/fire_lines_limits.py`); neither line of this case sets them:
+
+| Input | Default | Range | Effect |
+|---|---|---|---|
+| `wire_limit_C` | 100 C (chosen) | (0, 660] C | a span is flagged when its peak conductor temperature is above it |
+| `steel_limit_C` | 400 C (EN 1993-1-2) | (0, 1200) C | a tower is flagged when its peak steel temperature is above it; only for a line with `frames` true |
+
+`fire_lines_towers.py` copies them to `lines_meta.json`, where `post` reads them, and stops on a value out of range.
+The run does not use them, so a finished run can be post-processed again with other limits. After a change in
+`lines_config.json`, put the same key in the line's entry in this folder's `lines_meta.json` and in
+`run/lines_meta.json`; `prepare` and `post` stop if the files differ. Lines with different limits get a curve and a
+colour of their own in the fragility figure. The limits are damage flags, not operating limits or ratings; a wire
+made to run hotter than ACSR needs a value of its own.
 
 To remake the inputs from the sources (not needed to run the case), in `run/` after `prepare` (the `T` path
 assumes the default `--run`):
@@ -209,6 +225,10 @@ checked as follows instead:
   clearance over flat ground against the closed form $30 - 2.5 - W L^2/(8T)$, the picks along a straight line,
   the tower raising over a higher surface, and the stops on a repeated node and on fewer than 3 towers. It fails
   on a transposed read, a flipped sag, a missing insulator offset and a missing guard.
+- `Exec/Tools/test_fire_lines_limits.py` checks the damage limits of each line: from `lines_config.json` to
+  `lines_meta.json` with the range checks (CTest `FireLinesLimits_Towers`, needs numpy), and the flags of
+  `fire_lines_fragility.py` on made-up spans and towers (CTest `FireLinesLimits_Fragility`, needs numpy, scipy
+  and matplotlib). It fails when one limit, or one fitted curve, is used for all lines.
 - The deck runs 4 steps from a fresh `run/` with `amrex.parmparse.verbose = 1` and reports no unused inputs.
 - `case.py post` on the finished run gives per-span, per-tower, head-distance and summary files identical to
   those behind the numbers above.

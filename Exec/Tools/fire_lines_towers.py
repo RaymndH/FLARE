@@ -9,6 +9,8 @@ lines_config.json (one per case folder):
      "lines": [{"name": "L1", "osm_way": 1467202772, "box_m": [x0, x1, y0, y1], "min_span_m": 150, "frames": true}, ...]}
   air_density in [0.5, 1.5] kg/m^3; elevation_m in [-500, 9000] m (conductors.thermal.elevation); names unique;
   box_m four numbers, x0 < x1, y0 < y1, inside the terrain; min_span_m in (0, 550] m; frames true or false.
+  Optional per line: wire_limit_C and steel_limit_C, the damage limits of the post-processing (fire_lines_limits.py);
+  they are copied to lines_meta.json and do not enter the conductor block.
 osm_lines.json is the output of osm_power_lines.py (domain metres); terrain.txt is the ERF terrain file the deck
 reads (erf.terrain_file_name); inputs is the deck, for geometry.prob_lo, geometry.prob_hi and amr.n_cell;
 fire_terrain.txt is erf.fire.terrain_file_name when it is a different file.
@@ -33,8 +35,10 @@ span is still longer than 550 m or clears the terrain by less than 8 m after the
 Unknown keys in lines_config.json are an error.
 The terrain file is the ERF format: nx, ny, the x and y coordinates, then z with y varying fastest.
 """
-import argparse, json, sys
+import argparse, json, os, sys
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))     # also under python -I
+import fire_lines_limits
 
 TOWER_H, TENSION, W = 30.0, 30000.0, 1.628 * 9.81
 SPAN_MAX, CLEAR_MIN, H_MAX = 550.0, 8.0, 60.0
@@ -216,7 +220,8 @@ def build(cfg, lines, T, T_fire=None):
         volt = f"{l['voltage']} V" if l["voltage"] else "voltage not tagged"
         blocks.append(f"# {nm}: OSM way {wid}, {volt}, {l['name'] or 'name not tagged'}\n" + line_block(nm, pts, h, frames))
         meta.append(dict(name=nm, way=wid, voltage=l["voltage"], osm_name=l["name"], pts=pts.tolist(), heights=h,
-                         frames=frames, spans=[s for s, _ in cl], clearance=[k for _, k in cl]))
+                         frames=frames, spans=[s for s, _ in cl], clearance=[k for _, k in cl],
+                         **{k: c[k] for k in fire_lines_limits.KEYS if k in c}))
         if T_fire is not None:
             cf = [k for _, k in clearance(T_fire, pts, h)]
             meta[-1]["clearance_fire_terrain"] = cf
@@ -256,7 +261,7 @@ if __name__ == "__main__":
         for k in ("name", "osm_way", "box_m", "min_span_m", "frames"):
             if k not in c:
                 sys.exit(f"{a.config}: line {c.get('name', '?')}: missing key '{k}'")
-        extra = set(c) - {"name", "osm_way", "box_m", "min_span_m", "frames"}
+        extra = set(c) - {"name", "osm_way", "box_m", "min_span_m", "frames"} - set(fire_lines_limits.KEYS)
         if extra:
             sys.exit(f"{a.config}: line {c['name']}: unknown key(s) {sorted(extra)}")
         if not (isinstance(c["name"], str) and c["name"].isidentifier()):
@@ -265,6 +270,9 @@ if __name__ == "__main__":
             sys.exit(f"{a.config}: line {c['name']}: osm_way must be a positive integer")
         if not isinstance(c["frames"], bool):
             sys.exit(f"{a.config}: line {c['name']}: frames must be true or false")
+        bad = fire_lines_limits.error(c)
+        if bad:
+            sys.exit(f"{a.config}: line {c['name']}: {bad}")
         if not (isinstance(c["box_m"], list) and len(c["box_m"]) == 4 and all(num(v) for v in c["box_m"])):
             sys.exit(f"{a.config}: line {c['name']}: box_m must be a list of 4 numbers")
         if not num(c["min_span_m"]):
@@ -295,7 +303,13 @@ if __name__ == "__main__":
             if isinstance(p, (int, float)) and not isinstance(p, bool):
                 return isinstance(q, (int, float)) and not isinstance(q, bool) and abs(p - q) <= 1e-6
             return p == q
-        if not same(old, json.loads(json.dumps(meta))):
+        def towers(ms):
+            return [{k: v for k, v in m.items() if k not in fire_lines_limits.KEYS} for m in ms]
+        new = json.loads(json.dumps(meta))
+        if not same(old, new) and same(towers(old), towers(new)):
+            sys.exit(f"{a.meta}: the damage limits (wire_limit_C, steel_limit_C) differ from the ones in {a.config}; "
+                     "the towers match")
+        if not same(old, new):
             sys.exit(f"{a.meta}: towers differ from the ones built from {a.config}")
         deck = open(a.deck).read()
         banner = "# " + "=" * 76 + "\n# TRANSMISSION LINES"
