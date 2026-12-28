@@ -28,6 +28,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -35,6 +36,7 @@
 #include <gtest/gtest.h>
 
 #include "ERF_FrameTower.H"
+#include "ERF_GTestFullDisk.H"
 #include "ERF_GTestTempDir.H"
 #include "ERF_GTestThrowOnAbort.H"
 #include "ERF_LatticeFrame.H"
@@ -344,6 +346,22 @@ TEST(TowerThermal, AFrameIsRebuiltWhenItsSteelHasSoftenedAndSurvivesARestart)
     const std::string chk = (scratch() / "chk").string();
     std::filesystem::create_directories(chk);
     tt.write_checkpoint(chk);
+#ifdef ERF_GTEST_HAS_FULL_DISK
+    // one member: a file smaller than the stream's buffer, which fails only when it is closed
+    const std::string chk_full = (scratch() / "chk_full").string();
+    std::filesystem::create_directories(chk_full);
+    { std::ofstream one(chk_full + "/tower_thermal"); one << "tower_thermal 1\nt1 1 0\n300\n26.85\n"; }
+    TowerThermal small(TowerThermalSettings{}, {"t1"}, {{sec[0]}}, dir);
+    small.restore(chk_full);
+    ASSERT_TRUE(small.started());
+    std::string full;
+    {
+        const erf_gtest::FullDisk disk;
+        ASSERT_TRUE(disk.on());
+        full = erf_gtest::abort_message([&] { small.write_checkpoint(chk_full); });
+    }
+    EXPECT_NE(full.find("cannot write the conductor checkpoint"), std::string::npos) << full;
+#endif
     TowerThermal back(TowerThermalSettings{}, {"t1"}, {sec}, dir);
     back.restore(chk);
     EXPECT_TRUE(back.started());

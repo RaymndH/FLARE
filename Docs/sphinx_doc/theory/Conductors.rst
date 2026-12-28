@@ -3527,7 +3527,11 @@ the film temperature :math:`(T + T_a)/2` (IEEE Std 738-2023 eqs 12, 13, 15, 17).
 IEEE Std 738-2023 (4.4.6) interpolates the resistance between its values at
 25 and 75 °C up to 100 °C, and between 25 and 200 °C above it. A run whose
 conductors pass 100 °C under a fire should therefore give
-``resistance_temperatures = 25 200`` with the resistance at 200 °C.
+``resistance_temperatures = 25 200`` with the resistance at 200 °C. Where the
+source gives none, as the catalogs of ``Structures/Tools/wire_types`` for ACSR,
+AAC and AAAC, the line through 25 and 75 °C is extended; for the tool's 8
+ACSS sizes, which have ACSR's strands, the extension is within 2.0 % of the
+catalog's value at 200 °C.
 IEEE 738 states the convection correlations for a conductor hotter than the
 air. When the air is hotter, as inside a plume, the same correlations are used
 with the sign of :math:`T - T_a`, so heat flows into the conductor.
@@ -3630,7 +3634,17 @@ temperatures, :math:`L_{k,\mathrm{ref}}` the span's input unstretched length
 and :math:`T_{k,\mathrm{ref}}` the temperature it belongs to:
 ``conductors.thermal.reference_temperature`` when given (a stringing
 temperature, say), otherwise the span's mean steady temperature at the first
-step, so that the span starts at its input length. MoorDyn takes the new length
+step, so that the span starts at its input length. The lines are made at their
+input lengths, so with a ``reference_temperature`` the first step changes them all
+at once. Before a span colder than its reference has moved, it is pulled by up to
+:math:`EA\,\alpha_T (T_{k,\mathrm{ref}} - \bar T_k)` more than its still-air
+tension: 19.7 kN for a Drake conductor 30 K colder
+(:math:`EA` = 34.8 MN, :math:`\alpha_T` = 18.9e-6 per °C). A warmer span drops,
+pulls hard as it comes taut, and passes below its settled height on the way.
+The run prints the largest of each. When the capacities are checked from the first step it warns:
+set ``conductors.capacity_check_start`` past the time the lines need to settle,
+not only past the first step. A restart keeps the checkpoint's reference temperatures and refuses
+another ``reference_temperature``. MoorDyn takes the new length
 before the lines step (``MoorDyn_SetLineUnstretchedLength``), so the span
 lengthens and sags, and its tension falls.
 
@@ -3712,15 +3726,18 @@ output step: the time, the line and span, the mean temperature, the hottest
 node's temperature and index, that node's air temperature, wind speed, wind
 angle and fire irradiance, the largest irradiance on the span, the thermal
 strain :math:`\alpha_T(\bar T_k - T_{k,\mathrm{ref}})` and the reference
-temperature; the hottest node is numbered from 0 over all the line's nodes.
+temperature; the spans, and the hottest node over all the line's nodes, are
+numbered from 0 (the run's messages count spans from 1).
 Rows follow ``conductors.diagnostics_int``. The checkpoint holds every node's
 temperature and surroundings temperature and each span's mean, reference
 temperature and reference length (``<chk>/conductors/thermal``). A restart
 restores them and sets the spans' lengths again, since MoorDyn-C's saved state
 holds the segment lengths but not the unstretched length. A checkpoint without
-them starts the temperatures afresh at the restart, with the spans' lengths as
-they are then; a run without the thermal model that restarts from a
-checkpoint with them says so, and its spans return to their input lengths.
+them starts the temperatures afresh at the restart, and the spans' input lengths
+belong to those temperatures, or to ``reference_temperature`` when given. A run
+without the thermal model that restarts from a
+checkpoint with them says so, its spans return to their input lengths, and
+``conductor_temperature.dat`` of the earlier run is removed.
 
 Limitations
 ~~~~~~~~~~~
@@ -3749,10 +3766,12 @@ Limitations
   strength above about 93 °C (aluminium) are not modelled; the temperatures are
   reported so that they can be checked against such limits.
 * One expansion coefficient serves at every temperature. An ACSR conductor
-  passes a knee point (about 70 to 120 °C) above which the aluminium carries no
+  passes a knee point above which the aluminium carries no
   tension and the steel core's smaller expansion and stiffness govern, so above
-  it a single :math:`\alpha_T` overstates the sag. USDA RUS Bulletin 1724E-152
-  puts it near 38 °C for 26/7 strands.
+  it a single :math:`\alpha_T` overstates the sag. The knee depends on the
+  stranding, the span, its tension and its permanent stretch: it is higher for a
+  tighter span with the same permanent stretch, and lower for a more stretched one. USDA RUS Bulletin 1724E-152, on distribution lines, puts it near
+  38 °C for 6/1 and 26/7 strands and near 75 °C for 18/1.
 * MoorDyn-C keeps each segment's volume proportional to its length, so a
   lengthened span gains mass in proportion (about 1 % at +500 K); the bundled
   stub keeps the mass.
@@ -3793,6 +3812,17 @@ Verification of the thermal model
    * - ``LineThermal.TheSpansLengthFollowsItsMeanTemperatureAndSurvivesARestart``
      - On the stub, MoorDyn's unstretched length equals :eq:`lt-length`; a
        checkpoint restores the temperatures to the bit and sets the length again.
+   * - ``LineThermal.ARestartKeepsTheReferenceTemperature``
+     - A restart with another ``reference_temperature`` than the checkpoint's stops,
+       naming both; the same value and none keep the span's length. A checkpoint
+       that cannot be written to a full disk stops the run.
+   * - ``LineThermal.AHeatReleaseThatIsNotFiniteIsRefused``
+     - A NaN or an infinite heat release in one fire cell stops the run, naming the cell.
+   * - ``Conductors.TheThermalModelsStartAndRestartAreReported`` (stub)
+     - The first step's length change with a ``reference_temperature`` is printed, with
+       a warning when it is checked against the capacities; a restart without the
+       thermal model removes the temperature log and names the thermal keys it does
+       not use.
    * - ``Conductors_FireHeating`` and its two-level variants (CTests, stub)
      - A 2e5 W/m\ :sup:`2` disc of 40 m radius under a 300 m span in still air,
        passive coupling. An independent calculation of every span node: the air
@@ -3828,7 +3858,9 @@ Verification of the thermal model
      - The inputs the wire-type tool writes: the same ampacities from an independent
        balance, the Drake data of IEEE Std 738-2023, the 21 ACSR, AAC and
        AAAC sizes against USDA RUS Bulletin 1724E-200, the stiffness and expansion of the
-       8 ACSR sizes against Farr (1980), and every option's range.
+       8 ACSR sizes against Farr (1980), the rated strengths of the 8 ACSS sizes, three
+       further ACSR rows with one, three and four aluminium layers, and every option's
+       range.
    * - ``LineThermal.TheRatingAsTheLinesCurrentGivesTheLimitBack``
      - A line that carries its rating has :math:`T_{\max}` as its steady
        temperature with the surroundings at the air's temperature (:math:`10^{-8}` K), over 288 combinations of limit, weather

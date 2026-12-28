@@ -363,10 +363,10 @@ other types these must be set.
 | **conductors.thermal.solar_flux**                         | the sun's flux on the conductors, normal to them (W/m^2) | Real in [0, 1500]    | 0                        |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.thermal.reference_temperature**              | the temperature at which the spans have their input      | Real in [-50, 300]   | none: each span's mean   |
-|                                                           | unstretched lengths (C), a stringing temperature say     |                      | steady temperature at    |
-|                                                           |                                                          |                      | the first step (it       |
-|                                                           |                                                          |                      | starts at its input      |
-|                                                           |                                                          |                      | length)                  |
+|                                                           | unstretched lengths (C), a stringing temperature say.    |                      | steady temperature at    |
+|                                                           | The lines start at their input lengths: the first step   |                      | the first step (it       |
+|                                                           | changes them, at once; see capacity_check_start. A       |                      | starts at its input      |
+|                                                           | restart must give the same value or none                 |                      | length)                  |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.thermal.towers**                             | the towers' steel temperature: every member of every     | Boolean; needs       | false                    |
 |                                                           | tower that bends as a frame follows EN 1993-1-2's heat   | thermal_model =      |                          |
