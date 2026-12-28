@@ -565,7 +565,7 @@ struct FireParams
     //                        pole at sigma = (7.27/4.774)^10 = 67.1 ft^-1;
     //                        compute_rothermel_params() clamps sigma to at
     //                        least 100 ft^-1, above the pole.
-    // Only A changes; the net load stays w_0*(1-S_T). Read by every run that
+    // Only A changes; the net load is set by wrf_net_fuel_load_formula. Read by every run that
     // evaluates Rothermel (ros_model = "rothermel", or a hybrid with a
     // rothermel member). BEHAVE keeps its own Albini form; any other model
     // ignores the key, with a warning.
@@ -581,11 +581,22 @@ struct FireParams
     // bulk density, net load, reaction intensity and flux ratio are formed,
     // as WRF-Fire does (the slope factor sees the deflated packing ratio too).
     // It does NOT make ERF match WRF-Fire: ERF uses the 1-h SAV as the bed
-    // SAV, w_0*(1-S_T) for the net load, dead moisture only (WRF-Fire's
+    // SAV, the net load of wrf_net_fuel_load_formula, dead moisture only (WRF-Fire's
     // average includes live fuel), its own heat contents and wind limit
     // (use_wind_limit) but no 6 m/s rate cap, and the fuel consumed and the
     // heat released still use the full dry load. Same readers as above.
     bool              wrf_bmst_compat = false;
+
+    // Net fuel load of the Rothermel coefficients (Eq. 24):
+    //   "rothermel" (default) — w_n = w_0 * (1 - S_T), Rothermel (1972).
+    //   "wrf"                 — w_n = w_0 / (1 + S_T), the form WRF-Fire uses
+    //                           (module_fr_fire_phys.F, set_fire_params).
+    // With S_T = 0.0555 "wrf" is larger by 1/(1-S_T^2) = 1.0031, and I_R and
+    // R0 scale by the same factor; the packing ratio and bulk density keep
+    // w_0. A WRF-comparison option, independent of the two above. Same
+    // readers as above.
+    std::string       wrf_net_fuel_load_formula = "rothermel";
+    bool              use_wrf_net_fuel_load = false;  ///< wrf_net_fuel_load_formula == "wrf"
 
     // Phase 13B: Balbi (2009) physical fire spread model parameters.
     // Only used when ros_model = "balbi".
@@ -1588,6 +1599,9 @@ struct FireParams
        one_of("reaction_velocity_formula", reaction_velocity_formula, {"albini", "rothermel"});
        use_rothermel_a_formula = (reaction_velocity_formula == "rothermel");
        pp.query("wrf_bmst_compat", wrf_bmst_compat);
+       pp.query("wrf_net_fuel_load_formula", wrf_net_fuel_load_formula);
+       one_of("wrf_net_fuel_load_formula", wrf_net_fuel_load_formula, {"rothermel", "wrf"});
+       use_wrf_net_fuel_load = (wrf_net_fuel_load_formula == "wrf");
        pp.query("rothermel_per_fuel", rothermel_per_fuel);
        pp.query("rothermel_cell_moisture", rothermel_cell_moisture);
        pp.query("macarthur.ros_max", macarthur_ros_max);
@@ -2324,12 +2338,12 @@ struct FireParams
                 " crown.wind_10m_kmh, or a reference wind at 10 m)); remove it or use the default \"scalar\"");
        }
 
-       // The two Rothermel coefficient options do nothing when no Rothermel
+       // The three Rothermel coefficient options do nothing when no Rothermel
        // model runs (ros_model left unset is Rothermel, so this is always an
        // explicit choice of another model): warn rather than stop, as for
        // other keys whose switch a deck turned off.
        if (!uses_model("rothermel")) {
-           for (const char* k : {"reaction_velocity_formula", "wrf_bmst_compat"}) {
+           for (const char* k : {"reaction_velocity_formula", "wrf_bmst_compat", "wrf_net_fuel_load_formula"}) {
                if (pp.contains(k)) {
                    amrex::Print() << "[FIRE] WARNING: erf.fire." << k << " is ignored with erf.fire.ros_model = "
                                   << ros_model << " (it changes the Rothermel coefficients only)\n";

@@ -470,6 +470,10 @@ erf.fire.reaction_velocity_formula = "albini"
 # consumed and the heat released keep the full load. Same readers as above.
 erf.fire.wrf_bmst_compat = false
 
+# WRF-Fire comparison: the Rothermel net fuel load, "rothermel" w_0 (1 - S_T)
+# or "wrf" w_0 / (1 + S_T), as WRF-Fire. Same readers as above.
+erf.fire.wrf_net_fuel_load_formula = "rothermel"
+
 # ============================================================================
 # PRESCRIBED RATE OF SPREAD (used only when ros_model = "prescribed")
 # ============================================================================

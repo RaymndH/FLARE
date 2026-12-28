@@ -1011,11 +1011,12 @@ add_test_fire_abort(FireStructureIgnition_curve_abort FireStructureIgnition inpu
     "exceeds .1 - decay_fraction. of fuel_load_J_m2" "erf.fire.structures.ignition.growth_time_s=100.0")
 add_test_fire_abort(FireStructureIgnition_decay_abort FireStructureIgnition inputs_on
     "decay_fraction must be in .0, 1.." "erf.fire.structures.ignition.decay_fraction=1.0")
-# the Rothermel reaction-velocity exponent (erf.fire.reaction_velocity_formula) and
-# the WRF-Fire fuel-load deflation (erf.fire.wrf_bmst_compat): the head rate of each
-# combination, calm and windy, against its closed form, on the uniform-fuel path and
-# through a fuel map's per-fuel table; and the checker's own pass/fail logic, where a
-# run that ignored either option must fail
+# the Rothermel reaction-velocity exponent (erf.fire.reaction_velocity_formula), the
+# WRF-Fire fuel-load deflation (erf.fire.wrf_bmst_compat) and WRF-Fire's net fuel load
+# (erf.fire.wrf_net_fuel_load_formula): the head rate, calm and windy, against its
+# closed form, on the uniform-fuel path and through a fuel map's per-fuel table; the
+# net load also through the per-cell coefficients; and the checker's own pass/fail
+# logic, where a run that ignored an option must fail
 if(ERF_ENABLE_MPI AND NOT WIN32)
 add_test_fire_script(FireReactionVelocityFormula FireReactionVelocityFormula run_regtest.sh NRANKS 1)
 # the wind brought to each model's height (FBP: 10 m, the WAF: 20 ft) from the
