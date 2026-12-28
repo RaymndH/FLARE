@@ -70,7 +70,8 @@
 
 using namespace erf_conductors;
 
-namespace {
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace gtest_line_thermal {
 
 constexpr double pi = 3.14159265358979323846;
 constexpr double D = 0.0281;
@@ -112,7 +113,8 @@ const std::filesystem::path& scratch ()
     return root.p;
 }
 
-} // namespace
+} // namespace gtest_line_thermal
+using namespace gtest_line_thermal;
 
 TEST(LineThermal, TheIEEE738TermsMatchTheIndependentCalculation)
 {

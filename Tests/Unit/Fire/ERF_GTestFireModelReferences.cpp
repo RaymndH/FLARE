@@ -50,7 +50,8 @@ using namespace amrex;
 // stay at 1e-9, a single-precision build (float Real) gets 1e-6.
 constexpr double REAL_RTOL = std::is_same<amrex::Real, float>::value ? 1.0e-6 : 1.0e-9;
 
-namespace {
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace gtest_fire_model_references {
 
 /// Anderson (1982) GTR INT-122, Table 1, in t/ac: 1-h, 10-h, 100-h, live
 struct AndersonRow { int id; double t1, t10, t100, tlive, sav1, depth_ft, mx_pct; };
@@ -110,7 +111,8 @@ Real host_value (const MultiFab& mf, int i, int j, int comp = 0)
 /// Set a 2-component one-cell field
 void set2 (MultiFab& mf, Real a, Real b) { mf.setVal(a, 0, 1); mf.setVal(b, 1, 1); }
 
-} // namespace
+} // namespace gtest_fire_model_references
+using namespace gtest_fire_model_references;
 
 // --------------------------------------------------------------------------
 TEST(FireModelReferences, AndersonTableOneMatchesTheSource)

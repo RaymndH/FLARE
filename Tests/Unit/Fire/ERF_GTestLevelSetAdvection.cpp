@@ -37,7 +37,8 @@ static constexpr double TOL = (sizeof(amrex::Real) == 8) ? 1e-12 : 1e-5;
 using namespace amrex;
 using namespace fire_levelset;
 
-namespace {
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace gtest_level_set_advection {
 
 constexpr int  NCELL = 80;
 constexpr Real LDOM  = 400.0;
@@ -177,7 +178,8 @@ amrex::Long sign_changes (const MultiFab& a, const MultiFab& b)
     return n;
 }
 
-} // namespace
+} // namespace gtest_level_set_advection
+using namespace gtest_level_set_advection;
 
 /// On phi = x - x0 every one-sided difference is exactly one, so the RHS with
 /// R = 1 and no viscosity is -1 with either scheme. The three cells next to
@@ -515,7 +517,7 @@ TEST(LevelSetAdvection, ANoDiscStartIsTheFullDiagonalOnAWideGrid)
 
 #include <ERF_FireBreak.H>
 
-namespace {
+namespace gtest_level_set_advection {
 /// Valid cells with a >= thr, over ranks (a free function: nvcc rejects
 /// device lambdas inside gtest's private TestBody).
 int count_at_least (const MultiFab& mf, Real thr)
@@ -531,7 +533,7 @@ int count_at_least (const MultiFab& mf, Real thr)
     ParallelDescriptor::ReduceIntSum(n);
     return n;
 }
-}  // namespace
+} // namespace gtest_level_set_advection
 
 /**
  * The non-burnable mask marks the firebreak cells from the barrier shapes
@@ -565,7 +567,7 @@ TEST(FireBreak, TheMaskMarksTheBarrierCellsWhateverTheLevelSet)
     EXPECT_EQ(count_at_least(phi, 0.5_rt * FIREBREAK_PHI_SENTINEL), 400) << "the former rule (phi >= half the sentinel) marks the whole grid here";
 }
 
-namespace {
+namespace gtest_level_set_advection {
 /// The production level-set scheme of FireLayer (weno5z_front, a 4-cell
 /// WENO band, eps 0.1 m within 2 cells of the front blended to 0.4 m over 2
 /// more) on a cell size h.
@@ -652,7 +654,7 @@ Real hot_cell_after_substeps (MultiFab& phi, const Geometry& geom, int ih, int j
     EXPECT_EQ(nonfinite_cells(phi), 0);
     return value_at(phi, ih, jh);
 }
-}  // namespace
+} // namespace gtest_level_set_advection
 
 /**
  * A threshold ignition at the default radius stamps the hot cell alone. Its
@@ -704,7 +706,7 @@ TEST(LevelSetAdvection, AThresholdIgnitionSurvivesTheNextSubstep)
         << "on 1 m cells the hot cell still burns 20 substeps later";
 }
 
-namespace {
+namespace gtest_level_set_advection {
 /// mask = 1 in the one cell (im, jm), 0 elsewhere.
 void fill_one_cell (MultiFab& mask, int im, int jm)
 {
@@ -716,7 +718,7 @@ void fill_one_cell (MultiFab& mask, int im, int jm)
     }
     Gpu::streamSynchronize();
 }
-}  // namespace
+} // namespace gtest_level_set_advection
 
 /**
  * A cell of the non-burnable mask next to a hot cell takes no stamp: neither
@@ -739,7 +741,7 @@ TEST(LevelSetAdvection, AThresholdStampSkipsNonBurnableCells)
     EXPECT_NEAR(value_at(phi, 17, 16), 1.0e3_rt, 1.0e-6) << "the masked east neighbour is untouched";
 }
 
-namespace {
+namespace gtest_level_set_advection {
 /// phi = s_in (r - R0) inside the disc of radius R0 about the domain centre
 /// and r - R0 outside: a front whose burned side is s_in times too steep.
 void stretched_disc (MultiFab& phi, Real R0, Real s_in)
@@ -851,7 +853,7 @@ Real zero_crossing_x (const MultiFab& phi, int j)
     ParallelDescriptor::ReduceRealMax(x);
     return x;
 }
-} // namespace
+} // namespace gtest_level_set_advection
 
 /**
  * erf.fire.levelset.reinit_clamp: the burned side of a disc stretched to
@@ -1017,7 +1019,7 @@ TEST(LevelSetAdvection, ReinitClampLeavesNonBurnableCellsUntouched)
     }
 }
 
-namespace {
+namespace gtest_level_set_advection {
 /// Growth of a wave cos(theta (i + j)) of amplitude `seed` laid on a planar
 /// front of unit normal at angle `ang` to x, R = 1 m/s everywhere, after
 /// `nsteps` substeps of the production advection at dt = cfl h / R with
@@ -1075,7 +1077,7 @@ Real wave_gain (int scheme, Real eps, Real cfl, Real ang, Real dx, Real dy, int 
     ParallelDescriptor::ReduceRealSum(s2_0);
     return std::isfinite(s2) ? std::sqrt(s2 / s2_0) : std::numeric_limits<Real>::max();
 }
-} // namespace
+} // namespace gtest_level_set_advection
 
 /**
  * The start-up limit on the level-set artificial viscosity

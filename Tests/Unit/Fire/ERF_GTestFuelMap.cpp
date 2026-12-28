@@ -130,7 +130,8 @@ TEST(FuelMap, LoadFromMapAtNorthEdge)
     EXPECT_EQ(north_cells, NX);
 }
 
-namespace {
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace gtest_fuel_map {
 /// model = v0 in cell (0,0), v1 in (1,0), v2 in (2,0).
 void fill_three_codes (MultiFab& model, Real v0, Real v1, Real v2)
 {
@@ -142,7 +143,8 @@ void fill_three_codes (MultiFab& model, Real v0, Real v1, Real v2)
     }
     Gpu::streamSynchronize();
 }
-}  // namespace
+} // namespace gtest_fuel_map
+using namespace gtest_fuel_map;
 
 /**
  * A fractional value in the code field starts with the load of the nearest

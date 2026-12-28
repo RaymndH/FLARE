@@ -26,7 +26,8 @@
 
 using namespace amrex;
 
-namespace {
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace gtest_fire_box_parity {
 
 constexpr int  N  = 24;
 constexpr Real DX = 10.0;
@@ -90,12 +91,13 @@ AMREX_GPU_HOST_DEVICE Real disc_phi (int i, int j, Real r0) noexcept
     return std::sqrt(x * x + y * y) - r0;
 }
 
-} // namespace
+} // namespace gtest_fire_box_parity
+using namespace gtest_fire_box_parity;
 
 // nvcc refuses an extended __device__ lambda whose enclosing function is
 // private, as gtest's TestBody is: the bodies that launch kernels are
 // namespace-scope functions, and each TEST calls its own.
-namespace {
+namespace gtest_fire_box_parity {
 void PerimeterCount_DiscOnOneBoxAndOnMany ()
 {
     const Real r0 = 6.0_rt;
@@ -121,14 +123,14 @@ void PerimeterCount_DiscOnOneBoxAndOnMany ()
     EXPECT_EQ(counts[1], expect) << "36 boxes of 4x4: the stencil crosses the box edges";
     EXPECT_GT(expect, 20);
 }
-}  // namespace
+} // namespace gtest_fire_box_parity
 
 TEST(PerimeterCount, DiscOnOneBoxAndOnMany)
 {
     PerimeterCount_DiscOnOneBoxAndOnMany();
 }
 
-namespace {
+namespace gtest_fire_box_parity {
 void PerimeterCount_DomainEdgeAndPeriodicSeam ()
 {
     // a strip burned for i < 4: only i = 3 faces unburned cells in a
@@ -140,14 +142,14 @@ void PerimeterCount_DomainEdgeAndPeriodicSeam ()
         EXPECT_EQ(count_perimeter_cells(phi, g.geom), periodic ? 2 * N : N) << "periodic " << periodic;
     }
 }
-}  // namespace
+} // namespace gtest_fire_box_parity
 
 TEST(PerimeterCount, DomainEdgeAndPeriodicSeam)
 {
     PerimeterCount_DomainEdgeAndPeriodicSeam();
 }
 
-namespace {
+namespace gtest_fire_box_parity {
 void FuelBlendingParity_OneBoxManyBoxesAndTheFormula ()
 {
     // fuel 1 on the left half, 2 on the right, a 3x3 patch of 3 at (6..8, 6..8);
@@ -199,14 +201,14 @@ void FuelBlendingParity_OneBoxManyBoxesAndTheFormula ()
     EXPECT_LT(err, TOLP);
     EXPECT_GT(n_blended, 40);
 }
-}  // namespace
+} // namespace gtest_fire_box_parity
 
 TEST(FuelBlendingParity, OneBoxManyBoxesAndTheFormula)
 {
     FuelBlendingParity_OneBoxManyBoxesAndTheFormula();
 }
 
-namespace {
+namespace gtest_fire_box_parity {
 void CrownFront_CrownRateReachesTheBandAhead ()
 {
     // a strip 40 x 4 of 10 m, burned for i < 10, crowned at i = 8, 9 with a
@@ -242,14 +244,14 @@ void CrownFront_CrownRateReachesTheBandAhead ()
         }
     }
 }
-}  // namespace
+} // namespace gtest_fire_box_parity
 
 TEST(CrownFront, CrownRateReachesTheBandAhead)
 {
     CrownFront_CrownRateReachesTheBandAhead();
 }
 
-namespace {
+namespace gtest_fire_box_parity {
 void CrownFront_AMaskStopsTheExtension ()
 {
     // the strip of the test above with a non-burnable column at i = 11: the
@@ -282,14 +284,14 @@ void CrownFront_AMaskStopsTheExtension ()
         }
     }
 }
-}  // namespace
+} // namespace gtest_fire_box_parity
 
 TEST(CrownFront, AMaskStopsTheExtension)
 {
     CrownFront_AMaskStopsTheExtension();
 }
 
-namespace {
+namespace gtest_fire_box_parity {
 void CrownFront_NoCrownedCellLeavesEverythingAlone ()
 {
     Grid g(N, false);
@@ -304,7 +306,7 @@ void CrownFront_NoCrownedCellLeavesEverythingAlone ()
     EXPECT_NEAR(fac.min(0), 1.0, TOLP);
     EXPECT_NEAR(fac.max(0), 1.0, TOLP);
 }
-}  // namespace
+} // namespace gtest_fire_box_parity
 
 TEST(CrownFront, NoCrownedCellLeavesEverythingAlone)
 {

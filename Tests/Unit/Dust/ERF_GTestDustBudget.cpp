@@ -33,7 +33,8 @@ using namespace amrex;
 
 constexpr double REAL_RTOL = std::is_same<amrex::Real, float>::value ? 1.0e-5 : 1.0e-10;
 
-namespace {
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace gtest_dust_budget {
 
 constexpr int NZ = 8;
 constexpr int DUST = 2;
@@ -127,7 +128,8 @@ inline DustBinWeights one_weight ()
     return w;
 }
 
-} // namespace
+} // namespace gtest_dust_budget
+using namespace gtest_dust_budget;
 
 TEST(DustBudget, SettlingConservesMassOnAStretchedColumn)
 {
