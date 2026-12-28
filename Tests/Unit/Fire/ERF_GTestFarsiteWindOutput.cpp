@@ -29,7 +29,8 @@
 
 using namespace amrex;
 
-namespace {
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace gtest_farsite_wind_output {
 
 std::vector<std::string> read_lines (const std::filesystem::path& p)
 {
@@ -66,7 +67,8 @@ void fill_test_wind (MultiFab& wind)
     }
 }
 
-} // namespace
+} // namespace gtest_farsite_wind_output
+using namespace gtest_farsite_wind_output;
 
 // Wind toward north blows FROM the south (180), toward east FROM the west
 // (270); WindNinja's -atan2(u, -v) wrapped to [0, 360).

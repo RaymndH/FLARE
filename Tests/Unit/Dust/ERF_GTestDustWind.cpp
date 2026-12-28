@@ -26,7 +26,8 @@ using namespace amrex;
 
 constexpr double REAL_RTOL = std::is_same<amrex::Real, float>::value ? 1.0e-6 : 1.0e-12;
 
-namespace {
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace gtest_dust_wind {
 
 constexpr int NZ = 8;
 constexpr Real DZ = 20.0;   // cell centres at 10, 30, ..., 150 m
@@ -95,7 +96,8 @@ Real wind_at (WindColumn& c, Real zref)
     return first_value(wind, 0);
 }
 
-} // namespace
+} // namespace gtest_dust_wind
+using namespace gtest_dust_wind;
 
 TEST(DustWind, ReferenceHeightBelowTheFirstCellCentreTakesTheFirstCellsWind)
 {

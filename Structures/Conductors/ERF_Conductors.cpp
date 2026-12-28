@@ -1081,7 +1081,8 @@ Conductors::tower_line_loads (std::size_t t, std::vector<std::array<Real,3>>& fo
     }
 }
 
-namespace {
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace erf_conductors_impl {
 // The ground's height (m) at the anchor level's nodes (ii[a], jj[b]) of the k = 0 plane, at h[a * jj.size() + b];
 // nodes no grid holds are NaN. Each node has one owner: the box holding the cell (i, j) whose lower corner it is (the
 // last node of the domain in x or y, the cell below it), so that boxes sharing a face never write the same point,
@@ -1141,7 +1142,8 @@ void ground_at_nodes (const MultiFab& z_phys_nd, const Geometry& geom, const std
         if (cnt[p] == 1) { h[static_cast<std::size_t>(p)] = static_cast<double>(hr[p]); }
     }
 }
-} // namespace
+} // namespace erf_conductors_impl
+using namespace erf_conductors_impl;
 
 void
 Conductors::write_seafloors (const MultiFab* z_phys_nd, const Geometry& geom)

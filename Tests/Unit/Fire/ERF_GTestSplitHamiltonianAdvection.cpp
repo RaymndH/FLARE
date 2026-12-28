@@ -79,6 +79,11 @@ DirectionalRosState rothermel_state ()
     return st;
 }
 
+} // namespace
+
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace gtest_split_hamiltonian_advection {
+
 /// Two-fuel map split at x_boundary. A free function: nvcc rejects an extended
 /// device lambda in a gtest case body (the generated TestBody is private).
 void fill_two_fuel_map (MultiFab& fuel, Real x_boundary, int slow_code, int fast_code)
@@ -102,6 +107,11 @@ void fill_planar_front (MultiFab& phi, Real x_front0)
         });
     }
 }
+
+} // namespace gtest_split_hamiltonian_advection
+using namespace gtest_split_hamiltonian_advection;
+
+namespace {
 
 /// Wind speed [m/s] whose head-on (cos_theta_wind=1) advective-coupling rate
 /// is exactly target_rf, found by bisection against directional_ros_cell
@@ -515,6 +525,10 @@ Real max_change_in_mask (const MultiFab& a, const MultiFab& b, const MultiFab& m
     return diff.norminf();
 }
 
+} // namespace
+
+namespace gtest_split_hamiltonian_advection {
+
 /// number of cells outside the mask (mask < 0.5) that are burning (phi < 0); a free
 /// function because nvcc rejects extended device lambdas in the private TestBody
 Real count_burned_outside_mask (const MultiFab& phi, const MultiFab& mask)
@@ -531,7 +545,7 @@ Real count_burned_outside_mask (const MultiFab& phi, const MultiFab& mask)
     return burned.sum(0);
 }
 
-} // namespace
+} // namespace gtest_split_hamiltonian_advection
 
 /// erf.fire.levelset.mask_mode = "wrf": as WRF-Fire, a non-burnable cell has no
 /// rate at all, so the split path leaves its level-set value exactly as it was
