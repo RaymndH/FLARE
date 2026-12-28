@@ -363,9 +363,9 @@ TEST(FrameTower, AnInsulatorStringOnItsCrossArmDoesNotRing)
     const double m1 = 0.5 * mass, m2 = 0.25 * mass + 30.0;
     struct String { double y1{0.0}, v1{0.0}, y2{0.0}, v2{0.0}; };
     // the string's pull on the cross-arm (up) with the cross-arm at z u moving at ud
-    auto pull = [&] (const String& s, double u, double ud) { return k * (s.y1 - u) + c * (s.v1 - ud); };
+    auto string_pull = [&] (const String& s, double u, double ud) { return k * (s.y1 - u) + c * (s.v1 - ud); };
     auto rates = [&] (const String& s, double u, double ud) {
-        const double f1 = -pull(s, u, ud) + k * (s.y2 - s.y1) + c * (s.v2 - s.v1);
+        const double f1 = -string_pull(s, u, ud) + k * (s.y2 - s.y1) + c * (s.v2 - s.v1);
         const double f2 = -k * (s.y2 - s.y1) - c * (s.v2 - s.v1);
         return std::array<double,4>{{s.v1, f1 / m1, s.v2, f2 / m2}};
     };
@@ -374,7 +374,7 @@ TEST(FrameTower, AnInsulatorStringOnItsCrossArmDoesNotRing)
     auto advance = [&] (String& s, double u0, double ud, double h, double& end, double& mean) {
         const int nf = 200;
         const double d = h / nf;
-        mean = 0.5 * pull(s, u0, ud);
+        mean = 0.5 * string_pull(s, u0, ud);
         for (int i = 0; i < nf; ++i) {
             const double t = i * d;
             auto at = [&] (const String& b, const std::array<double,4>& r, double w) {
@@ -388,10 +388,10 @@ TEST(FrameTower, AnInsulatorStringOnItsCrossArmDoesNotRing)
             s.v1 += d / 6.0 * (r1[1] + 2.0 * r2[1] + 2.0 * r3[1] + r4[1]);
             s.y2 += d / 6.0 * (r1[2] + 2.0 * r2[2] + 2.0 * r3[2] + r4[2]);
             s.v2 += d / 6.0 * (r1[3] + 2.0 * r2[3] + 2.0 * r3[3] + r4[3]);
-            mean += (i + 1 < nf ? 1.0 : 0.5) * pull(s, u0 + ud * (t + d), ud);
+            mean += (i + 1 < nf ? 1.0 : 0.5) * string_pull(s, u0 + ud * (t + d), ud);
         }
         mean /= nf;
-        end = pull(s, u0 + ud * h, ud);
+        end = string_pull(s, u0 + ud * h, ud);
     };
     // the string's ring (the largest swing of the cross-arm's z) over the first and the last 50 coupling steps
     // of 400 after the conductor is pulled 1 mm down, held_mean the coupling with MoorDyn, else Newmark's end pull
@@ -399,7 +399,7 @@ TEST(FrameTower, AnInsulatorStringOnItsCrossArmDoesNotRing)
         FrameTower ft(tw, frame_t(), g);
         String s;
         s.y2 = -1.0e-3;
-        double fe = pull(s, 0.0, 0.0);
+        double fe = string_pull(s, 0.0, 0.0);
         std::vector<double> z;
         for (int n = 0; n < 400; ++n) {
             const std::vector<double> s0 = ft.state();
