@@ -153,8 +153,8 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   # span's largest tension in S1.dat first passes it at t = 1.875 s, between two level-0 steps: the
   # first row of failures.dat must carry that time (a check at level 0's steps would give 2.0 s), the
   # case is required to cross off level 0's steps, and capacities.csv's peak demand must be the largest
-  # tension in S1.dat. The pins sit close to the tension (13892 N is crossed at 13892.14 N after
-  # 13891.91 N; 13890.45 N below, at 13890.53 N after 13890.39 N): a change of 1e-5 in the flow
+  # tension in S1.dat. The pins sit close to the tension (13892 N is crossed at 13892.08 N after
+  # 13891.97 N; 13890.45 N below, at 13890.52 N after 13890.39 N): a change of 1e-5 in the flow
   # can move a crossing, and then these capacities are set again from the new S1.dat.
   if(ERF_MOORDYN_USE_STUB)
     set(_cap_dir ${CMAKE_CURRENT_BINARY_DIR}/test_files/Conductors_Capacities_TwoLevel)

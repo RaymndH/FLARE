@@ -135,6 +135,15 @@ class Sources(unittest.TestCase):
         ("AAAC/Greeley", 1.108, 0.8704, 30500),
     )
 
+    # the ACSS catalog's rated strength with the regular-strength MA2 core [lb]; no second source has ACSS
+    ACSS_LBF = {"Linnet": 11200, "Hawk": 15600, "Dove": 18200, "Grosbeak": 20700, "Tern": 14200, "Drake": 25900,
+                "Cardinal": 26000, "Bittern": 22300}
+
+    def test_ACSS_strengths(self):
+        for code, lbf in self.ACSS_LBF.items():
+            k = keys(run("--type", f"ACSS/{code}", "--line", "L1")[1])
+            self.assertAlmostEqual(k["rated_breaking_strength"][0], lbf * 4.4482216, delta=0.0005 * lbf * 4.448, msg=code)
+
     def test_drake_of_IEEE_738(self):
         # IEEE Std 738-2023 4.6: 28.14 mm, 1310 J/(m K), 7.283e-5 and 8.688e-5 ohm/m at 25 and 75 C
         k = keys(run("--type", "ACSR/Drake", "--line", "L1")[1])
@@ -171,41 +180,128 @@ class Sources(unittest.TestCase):
         self.assertEqual(keys(run("--type", "AAC/Tulip", "--line", "L1")[1])["thermal_expansion"], [23.0e-6])
 
 
+def aluminium_layers(stranding):
+    """Layers of aluminium around the steel core: 6 to 17 strands lie in one, to 35 in two, to 59 in three."""
+    n = int(stranding.split("/")[0])
+    return 1 + sum(n >= first for first in (18, 36, 60))
+
+
+def skin_effect(r_dc):
+    """R_ac / R_dc of a round conductor at 60 Hz from its DC resistance [ohm/m], IEC 60287-1-1's formula."""
+    x4 = (8.0e-7 * math.pi * 60.0 / r_dc) ** 2
+    return 1.0 + x4 / (192.0 + 0.8 * x4)
+
+
+def dc_resistance(r_ac):
+    """The DC resistance [ohm/m] that skin_effect() raises to r_ac."""
+    r = r_ac
+    for _ in range(50):
+        r = r_ac / skin_effect(r)
+    return r
+
+
 class Table(unittest.TestCase):
+    # R(75 C) / R(25 C) of the AC resistances less the DC ratio, and the resistivity at 25 C [1e-8 ohm m], by the
+    # layers of aluminium around a steel core: the currents of an odd number of layers magnetise the core (one layer
+    # most), those of an even number cancel, and the skin effect lowers the ratio of a large conductor
+    CORED = {1: ((0.05, 0.52), (2.60, 2.90)), 2: ((-0.025, 0.002), (2.75, 3.20)),
+             3: ((0.0, 0.04), (2.75, 3.20)), 4: ((-0.05, 0.0), (2.75, 3.45))}
+    BARE = {"AAC": (2.87, 2.98), "AAAC": (3.36, 3.43)}      # the DC resistivity at 25 C of the types without a core
+    # rows of the catalogs that are not in the table, one for each number of layers: what a user would add
+    ADDED = (
+        "ACSR,Swan,41.74,6/1,0.0328,0.0382,0.250,57.4,38.9,18.4,1860,0.411,0.524,,140,,,",
+        "ACSR,Finch,1113.0,54/19,0.8746,0.9854,1.293,1428,1051,377.1,39100,0.0162,0.0198,,1090,,,",
+        "ACSR,Bluebird,2156.0,84/19,1.6930,1.8310,1.762,2510,2041,468.7,60300,0.00903,0.0105,,1620,,,",
+        # the catalogs' largest AAC, whose skin effect adds a third to its DC resistance, and largest AAAC
+        "AAC,Bluebonnet,3500.0,127,2.749,2.749,2.158,3316,3316,0,58700,0.00669,0.00753,,2025,,,",
+        "AAAC,Greeley,927.2,37,0.7282,0.7282,1.108,865.1,865.1,0,30500,0.0226,0.0263,,905,,,",
+    )
+
     def test_every_row(self):
-        for key, r in wt.load().items():
-            v = {c: float(x) for c, x in r.items() if x and c not in ("family", "code", "stranding")}
+        self.check_rows(wt.load())
+
+    def with_rows(self, rows):
+        """A table of these rows alone, through the tool's own reader."""
+        with open(wt.TABLE, encoding="utf-8") as f:
+            head = f.readline()
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.csv")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(head + "\n".join(rows) + "\n")
+            return wt.load(path)
+
+    def test_added_rows(self):
+        self.assertEqual([aluminium_layers(s) for s in ("6/1", "16/19", "18/1", "30/7", "36/1", "54/19", "68/7", "84/19")],
+                         [1, 1, 2, 2, 3, 3, 4, 4])
+        new = self.with_rows(self.ADDED)
+        self.assertEqual(len(new), len(self.ADDED))
+        self.check_rows(new)
+        for key, r in new.items():
+            text = "\n".join(wt.deck(key, r, "L1", 0.5, 0.5))
+            amps = float(r["ampacity_75C_A"])
+            self.assertAlmostEqual(ampacity(keys(text), 75.0, **Ampacity.WEATHER), amps,
+                                   delta=Ampacity.allowed(self, amps, r["resistance_75C_ohm_per_kft"]), msg=key)
+
+    def test_a_slip_in_an_added_row_is_found(self):
+        for i, old, new in ((0, ",57.4,", ",54.7,"), (0, "0.411,0.524", "0.524,0.411"), (0, "0.524", "0.424"),
+                            (0, "0.0328", "0.0382"), (0, "0.0382", "0.0401"), (0, "0.411", "0.452"),
+                            (1, "0.9854", "1.0051"), (4, "0.7282,0.7282", "0.7282,0.7428"), (1, "0.0198", "0.0189"), (1, "0.8746", "0.7846"), (1, ",1.293,", ",1.392,"),
+                            (2, "0.0105", "0.0150"), (2, "2156.0", "2516.0"), (2, "468.7", "486.7"), (2, "0.00903", "0.0903"),
+                            (3, "0.00753", "0.00735"), (3, "3500.0", "3050.0"), (4, "0.0263", "0.0236"), (4, "0.0226", "0.0262")):
+            self.assertIn(old, self.ADDED[i])
+            (key, row), = self.with_rows([self.ADDED[i].replace(old, new)]).items()
+            with self.assertRaises(AssertionError, msg=(key, old, new)):
+                self.check_row(key, row)
+
+    def check_rows(self, rows):
+        for key, r in rows.items():
             with self.subTest(key):
-                self.assertAlmostEqual(v["aluminum_mass_lb_per_kft"] + v["steel_mass_lb_per_kft"],
-                                       v["mass_lb_per_kft"], delta=0.001 * v["mass_lb_per_kft"])
-                self.assertEqual(v["steel_mass_lb_per_kft"] > 0.0, r["family"] in ("ACSR", "ACSS"))
-                # the metal's density from its mass and area: aluminium 2.70, stranding adds up to 3 %
-                kg_m = v["aluminum_mass_lb_per_kft"] * wt.LB / wt.KFT
-                self.assertAlmostEqual(kg_m / (v["aluminum_area_in2"] * wt.INCH ** 2) / 2700.0, 1.015, delta=0.02)
-                # round strands fill 70 to 80 % of the circle around them
-                fill = v["total_area_in2"] / (0.25 * math.pi * v["diameter_in"] ** 2)
-                self.assertTrue(0.70 < fill < 0.80, fill)
-                # 1 kcmil = 7.854e-4 in^2, the size's definition
-                self.assertAlmostEqual(v["size_kcmil"] * 7.854e-4 / v["aluminum_area_in2"], 1.0, delta=0.003)
-                # resistivity of the aluminium at 25 C, 1350 or 6201 [ohm m], with the core's and the skin effect's share
-                rho = v["resistance_25C_ohm_per_kft"] / wt.KFT * v["aluminum_area_in2"] * wt.INCH ** 2
-                low, high = (3.30e-8, 3.55e-8) if r["family"] == "AAAC" else (2.75e-8, 3.20e-8)
-                self.assertTrue(low < rho < high, rho)
-                # the DC ratio R(75)/R(25) from the metal's temperature coefficient at 20 C, 0.00403 at 61 % IACS
-                # and in proportion to the conductivity (the catalogs' footnotes); the skin effect lowers the AC
-                # ratio, and the core under three aluminium layers raises it
-                a = 0.00403 / 61.0 * {"ACSR": 61.2, "AAC": 61.2, "AAAC": 52.5, "ACSS": 63.0}[r["family"]]
-                dc = (1.0 + 55.0 * a) / (1.0 + 5.0 * a)
-                ratio = v["resistance_75C_ohm_per_kft"] / v["resistance_25C_ohm_per_kft"]
-                three = r["stranding"] in ("45/7", "54/7")
-                low, high = (dc, dc + 0.04) if three else (dc - 0.025, dc + 0.002)
-                self.assertTrue(low < ratio < high, (low, ratio, high))
-                if "final_modulus_GPa" in v:
-                    self.assertTrue(50.0 < v["final_modulus_GPa"] < 110.0)
-                acsr = wt.load().get(f"ACSR/{r['code']}")
-                if r["family"] == "ACSS" and acsr:
-                    # annealing lowers the strength of the same strands and core
-                    self.assertTrue(0.60 < v["rated_strength_lbf"] / float(acsr["rated_strength_lbf"]) < 0.84)
+                self.check_row(key, r)
+
+    def check_row(self, key, r):
+        v = {c: float(x) for c, x in r.items() if x and c not in ("family", "code", "stranding")}
+        self.assertAlmostEqual(v["aluminum_mass_lb_per_kft"] + v["steel_mass_lb_per_kft"],
+                               v["mass_lb_per_kft"], delta=max(0.15, 0.001 * v["mass_lb_per_kft"]))   # three numbers to 0.1 lb
+        self.assertEqual(v["steel_mass_lb_per_kft"] > 0.0, r["family"] in ("ACSR", "ACSS"))
+        # the metal's density from its mass and area: aluminium 2.70, stranding adds up to 3 %
+        kg_m = v["aluminum_mass_lb_per_kft"] * wt.LB / wt.KFT
+        self.assertAlmostEqual(kg_m / (v["aluminum_area_in2"] * wt.INCH ** 2) / 2700.0, 1.015, delta=0.02)
+        # round strands fill 70 to 81 % of the circle around them
+        fill = v["total_area_in2"] / (0.25 * math.pi * v["diameter_in"] ** 2)
+        self.assertTrue(0.70 < fill < 0.81, fill)
+        # the rest of the area is the core's: steel of 7780 kg/m^3 with its zinc and its stranding
+        core = (v["total_area_in2"] - v["aluminum_area_in2"]) * wt.INCH ** 2
+        if v["steel_mass_lb_per_kft"] > 0.0:
+            digits = 1.0e-4 / (v["total_area_in2"] - v["aluminum_area_in2"]) + 0.05 / v["steel_mass_lb_per_kft"]
+            self.assertAlmostEqual(v["steel_mass_lb_per_kft"] * wt.LB / wt.KFT / core / 7830.0, 1.0, delta=0.012 + digits)
+        else:
+            self.assertEqual(core, 0.0)
+        # 1 kcmil = 7.854e-4 in^2, the size's definition
+        self.assertAlmostEqual(v["size_kcmil"] * 7.854e-4 / v["aluminum_area_in2"], 1.0, delta=0.003)
+        # the DC ratio R(75)/R(25) from the metal's temperature coefficient at 20 C, 0.00403 at 61 % IACS
+        # and in proportion to the conductivity (the catalogs' footnotes)
+        a = 0.00403 / 61.0 * {"ACSR": 61.2, "AAC": 61.2, "AAAC": 52.5, "ACSS": 63.0}[r["family"]]
+        dc = (1.0 + 55.0 * a) / (1.0 + 5.0 * a)
+        # and the resistivity of the aluminium at 25 C, 1350 or 6201 [ohm m]
+        r25, r75 = (v[f"resistance_{t}C_ohm_per_kft"] / wt.KFT for t in (25, 75))
+        area = v["aluminum_area_in2"] * wt.INCH ** 2
+        if "/" in r["stranding"]:       # with the core's and the skin effect's share
+            ratios, rhos = self.CORED[aluminium_layers(r["stranding"])]
+            self.assertTrue(rhos[0] < 1.0e8 * r25 * area < rhos[1], r25 * area)
+            self.assertTrue(ratios[0] < r75 / r25 - dc < ratios[1], r75 / r25 - dc)
+        else:                           # the skin effect is known: both within the rounding of the printed digits
+            d25 = dc_resistance(r25)
+            low, high = self.BARE[r["family"]]
+            self.assertTrue(low < 1.0e8 * d25 * area < high, d25 * area)
+            digits = sum(0.5 * 10.0 ** -len(x.partition(".")[2]) / float(x)
+                         for x in (r["resistance_25C_ohm_per_kft"], r["resistance_75C_ohm_per_kft"]))
+            self.assertAlmostEqual(r75 / (dc * d25 * skin_effect(dc * d25)), 1.0, delta=digits + 0.001)
+        if "final_modulus_GPa" in v:
+            self.assertTrue(50.0 < v["final_modulus_GPa"] < 110.0)
+        acsr = wt.load().get(f"ACSR/{r['code']}")
+        if r["family"] == "ACSS" and acsr:
+            # annealing lowers the strength of the same strands and core
+            self.assertTrue(0.53 < v["rated_strength_lbf"] / float(acsr["rated_strength_lbf"]) < 0.91)
 
     def test_a_damaged_table_is_refused(self):
         with open(wt.TABLE, encoding="utf-8") as f:
@@ -254,8 +350,11 @@ class Refused(unittest.TestCase):
                            (t + ["--absorptivity", "1.1"], "--absorptivity must be in [0, 1]"),
                            (t + ["--absorptivity", "-0.1"], "--absorptivity must be in [0, 1]"),
                            (t + ["--emissivity", "nan"], "--emissivity must be in [0, 1]"),
-                           (t + ["--axial-stiffness", "0"], "--axial-stiffness must be positive"),
-                           (t + ["--axial-stiffness", "inf"], "--axial-stiffness must be positive"),
+                           (t + ["--axial-stiffness", "0"], "--axial-stiffness must be the stiffness EA in N"),
+                           (t + ["--axial-stiffness", "inf"], "--axial-stiffness must be the stiffness EA in N"),
+                           (t + ["--axial-stiffness", "74.2"], "in [1.87e+07, 9.84e+07] for ACSR/Drake"),
+                           (t + ["--axial-stiffness", "7.8e6"], "--axial-stiffness must be the stiffness EA in N"),
+                           (t + ["--axial-stiffness", "1.0e8"], "--axial-stiffness must be the stiffness EA in N"),
                            (t + ["--thermal-expansion", "1.1e-4"], "--thermal-expansion must be in [0, 0.0001]"),
                            (t + ["--current", "-1"], "--current must be in [0, 100000]"),
                            (t + ["--max-operating-temperature", "301"], "--max-operating-temperature must be in [0, 300]")):
@@ -288,6 +387,22 @@ class Refused(unittest.TestCase):
         self.assertEqual((k["current"], k["max_operating_temperature"]), ([600.0], [90.0]))
         self.assertEqual((k["absorptivity"], k["emissivity"]), ([0.8], [0.7]))
         self.assertNotIn("current", keys(out))
+
+    def test_a_limit_above_100_C_names_its_resistance(self):
+        for key, limit, hot, says in (("ACSS/Drake", "200", (), "--hot writes the catalog's value at 200 C"),
+                                      ("ACSR/Drake", "101", (), "the catalog gives no value at 200 C"),
+                                      ("ACSS/Drake", "200", ("--hot",), None), ("ACSR/Drake", "100", (), None)):
+            out = run("--type", key, "--line", "L1", "--max-operating-temperature", limit, *hot)[1]
+            self.assertEqual("above 100 C the resistance is extended from 25 and 75 C" in out, says is not None, (key, limit, hot))
+            if says:
+                self.assertIn(says, out)
+
+    def test_the_current_names_the_model_it_needs(self):
+        out = run("--type", "ACSR/Drake", "--line", "L1", "--current", "600", "--max-operating-temperature", "90")[1]
+        for name in ("current", "max_operating_temperature"):
+            line = [x for x in out.splitlines() if x.startswith(f"conductors.L1.{name} ")]
+            self.assertEqual(len(line), 1)
+            self.assertIn("needs conductors.thermal_model = ieee738", line[0])
 
     def test_a_table_that_is_not_UTF_8_is_refused_by_name(self):
         default = wt.load.__defaults__

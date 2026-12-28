@@ -166,6 +166,24 @@ Conductors::Conductors (ConductorInputs_t in, int anchor)
             }
         }
     }
+    if (!m_thermal) {
+        // the thermal keys that are set but not read. getEntries does not count as a use, so the parameter table's own
+        // report of unused inputs still has them
+        std::vector<std::string> prefixes{"conductors.thermal"};
+        for (const LineInputs& s : m_in.lines) { prefixes.push_back("conductors." + s.name); }
+        for (const std::string& prefix : prefixes) {
+            const auto set = ParmParse::getEntries(prefix);
+            std::string unused;
+            for (const char* key : {"solar_flux", "reference_temperature", "radiative_fraction", "source_height", "absorptivity",
+                                    "emissivity", "heat_capacity", "thermal_expansion", "current", "resistance",
+                                    "resistance_temperatures"}) {
+                if (set.count(prefix + "." + key) > 0) { unused += (unused.empty() ? "" : ", ") + std::string(key); }
+            }
+            if (!unused.empty()) {
+                Print() << "conductors: WARNING not used without conductors.thermal_model = ieee738: " << prefix << "." << unused << "\n";
+            }
+        }
+    }
     if (erf_conductors::TowerThermal::selected() && !m_thermal) {
         Abort("conductors.thermal.towers = true needs conductors.thermal_model = ieee738 (the fire's sources and the air temperature "
               "it heats the towers with)");
@@ -2419,7 +2437,7 @@ Conductors::restore (const std::string& dir)
         m_thermal->restore(dir, m_lines);
     } else if (erf_actuator::file_exists_everywhere(dir + "/thermal")) {
         Print() << "conductors: the checkpoint's conductor temperatures are not used in this run (no conductors.thermal_model): "
-                << "the spans return to their input lengths at the first step\n";
+                << "the spans return to their input lengths at the first step, and conductor_temperature.dat of the earlier run is removed\n";
     }
     // the towers' member temperatures (the frames' own came back with tower_motion)
     if (m_tower_thermal) {
@@ -2442,6 +2460,11 @@ Conductors::restore (const std::string& dir)
     }
     // the logs continue from the checkpoint: rows a run wrote after it are dropped
     if (ParallelDescriptor::IOProcessor()) {
+        if (!m_thermal) {
+            // a restart without the thermal model: no temperatures of the earlier run are left as if they were this run's
+            std::error_code ec;
+            std::filesystem::remove(m_in.diagnostics_dir + "/conductor_temperature.dat", ec);
+        }
         if (!(m_thermal && m_thermal->rates())) {
             // a restart that does not rate its spans: no ratings of the earlier run are left as if they were this run's
             std::error_code ec;
@@ -2523,6 +2546,8 @@ Conductors::write_checkpoint (const std::string& chkdir) const
             for (const Real L : s.lengths) { out << " " << static_cast<double>(L); }
             out << " " << (s.has_insulators() ? static_cast<double>(s.insulator_length) : 0.0) << "\n";
         }
+        // closed before the check, as the files below: a small one is still in the stream's buffer until then
+        out.close();
         if (!out) { Abort("cannot write the conductor checkpoint state '" + dir + "/state'"); }
         // every rank holds the same line; one copy of each is saved
         for (const auto& span : m_lines) { span->save(dir + "/" + span->name() + ".moordyn"); }
@@ -2531,6 +2556,7 @@ Conductors::write_checkpoint (const std::string& chkdir) const
         if (!m_cap.empty()) {
             std::ofstream cp(dir + "/capacities", std::ios::trunc);
             cp << m_cap.state();
+            cp.close();
             if (!cp) { Abort("cannot write the conductor checkpoint '" + dir + "/capacities'"); }
             // the table as checkpointed, so that a run ending here, off the diagnostics cadence, has its last peaks
             m_cap.write_table(m_in.diagnostics_dir + "/capacities.csv");
@@ -2553,6 +2579,7 @@ Conductors::write_checkpoint (const std::string& chkdir) const
         if (!m_ground_log.empty()) {
             std::ofstream gc(dir + "/ground_contact", std::ios::trunc);
             gc << m_ground_log.state();
+            gc.close();
             if (!gc) { Abort("cannot write the conductor checkpoint '" + dir + "/ground_contact'"); }
             m_ground_log.write_table(m_in.diagnostics_dir + "/ground_contact.csv");
         }
@@ -2562,6 +2589,7 @@ Conductors::write_checkpoint (const std::string& chkdir) const
             gz << std::setprecision(std::numeric_limits<double>::max_digits10) << "processes " << m_gust_z.size() << " set "
                << (m_gust_z_set ? 1 : 0) << "\n";
             for (std::size_t p = 0; p < m_gust_z.size(); ++p) { gz << m_process_names[p] << " " << m_gust_z[p] << "\n"; }
+            gz.close();
             if (!gz) { Abort("cannot write the conductor checkpoint '" + dir + "/gust_processes'"); }
         }
     }
@@ -2582,6 +2610,7 @@ Conductors::write_checkpoint (const std::string& chkdir) const
         std::ofstream out(dir + "/tower_loads", std::ios::trunc);
         out << std::setprecision(std::numeric_limits<double>::max_digits10);
         for (const auto& t : m_towers) { for (const Real v : t.loads()) { out << static_cast<double>(v) << "\n"; } }
+        out.close();
         if (!out) { Abort("cannot write the conductor checkpoint '" + dir + "/tower_loads'"); }
         if (std::any_of(m_models.begin(), m_models.end(), [] (const auto& m) { return m != nullptr; })) {
             // each moving tower's name, the size of its state and the state
@@ -2594,6 +2623,7 @@ Conductors::write_checkpoint (const std::string& chkdir) const
                 for (const double v : st) { mo << " " << v; }
                 mo << "\n";
             }
+            mo.close();
             if (!mo) { Abort("cannot write the conductor checkpoint '" + dir + "/tower_motion'"); }
         }
     }
@@ -2907,7 +2937,11 @@ Conductors::advance (int lev, double time, double dt,
         }
     }
     // the conductors' temperatures over the step, and the spans' lengths at them, before the lines step
-    if (m_thermal) { step_thermal(time, dt, wind, cons, U, z_phys_nd, geom, fire, write); }
+    if (m_thermal) {
+        const bool fresh = !m_thermal->started();
+        step_thermal(time, dt, wind, cons, U, z_phys_nd, geom, fire, write);
+        if (fresh) { report_first_length_change(time + dt); }
+    }
     for (std::size_t line = 0; line < m_lines.size(); ++line) {
         ConductorLine& span = *m_lines[line];
         span.set_wind(wind[line], time + 0.5 * dt);
@@ -3066,6 +3100,45 @@ Conductors::sample_k (const std::vector<Real>& pos, const MultiFab& cons, const 
         k[p] = (r > 0.0 && std::isfinite(rk)) ? std::max(rk / r, 0.0) : std::numeric_limits<double>::quiet_NaN();
     }
     return k;
+}
+
+void
+Conductors::report_first_length_change (double first_check) const
+{
+    if (!m_thermal->settings().reference_temperature_given) { return; }
+    // the lines were made at their input lengths: the first step changes them at once. The span that gains the most
+    // tension and the one that lengthens the most
+    struct Span { std::size_t line{0}; int k{0}; double strain{0.0}; };
+    Span tight, slack;
+    double rise = 0.0;
+    for (std::size_t i = 0; i < m_placed.size(); ++i) {
+        const double EA = static_cast<double>(m_placed[i].axial_stiffness);
+        for (int k = 0; k < static_cast<int>(m_placed[i].lengths.size()); ++k) {
+            const double e = m_thermal->span_thermal_strain(i, k);
+            if (-EA * e > rise) { rise = -EA * e; tight = Span{i, k, e}; }
+            if (e > slack.strain) { slack = Span{i, k, e}; }
+        }
+    }
+    auto show = [this] (const Span& s, const char* how) {
+        Print() << "conductors: conductors.thermal.reference_temperature " << how << " in the first step, all at once: span " << s.k + 1
+                << " of line " << m_placed[s.line].name << " by " << 100.0 * std::abs(s.strain) << " %";
+    };
+    if (tight.strain < 0.0) {
+        show(tight, "shortens spans");
+        Print() << ", a pull of up to EA times that, " << rise << " N, before the span moves\n";
+    }
+    if (slack.strain > 0.0) {
+        show(slack, "lengthens spans");
+        Print() << ", which lets it drop and then pull hard as it comes taut\n";
+    }
+    if (m_cap.empty() || (tight.strain == 0.0 && slack.strain == 0.0)) { return; }
+    const double start = m_in.check_start_time();
+    if (start <= first_check) {
+        Print() << "conductors: WARNING this start-up is checked against the capacities and can set their peaks: set "
+                << "conductors.capacity_check_start past the time the lines need to settle\n";
+    } else {
+        Print() << "conductors: the capacities are checked from t = " << start << " s; the lines should have settled by then\n";
+    }
 }
 
 void

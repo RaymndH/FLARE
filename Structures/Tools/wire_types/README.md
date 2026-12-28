@@ -47,9 +47,9 @@ It is Python with the standard library only and runs no model.
   balance and the Drake example in the tests.
 
 A user needs no download. For another size, add a row to `wire_types.csv` from its catalog; the
-tests then check that row too. Fill the last two columns (`final_modulus_GPa`,
-`thermal_expansion_per_C`) from the *Transmission Line Design Manual*, or leave them blank; name any
-other source here.
+tests then check that row too. They take every size of the four catalogs with one exception, the #2 AWG 7/1 ACSR, whose printed ampacity is 7 % below the calculated one. Fill the
+last two columns (`final_modulus_GPa`, `thermal_expansion_per_C`) from the *Transmission Line Design
+Manual*, or leave them blank; name any other source here.
 
 ## How to run
 
@@ -68,9 +68,9 @@ conductor keys first: when a key appears twice the last one is used, so an old `
 | `--line` | | the line's name in `conductors.lines`; needed with `--type`; letters, digits, `_` and `-` |
 | `--absorptivity`, `--emissivity` | 0.5, 0.5 | the surface's, in [0, 1]; the catalogs' ampacities use 0.5 |
 | `--hot` | off | ACSS only: the resistance at 25 and 200 °C instead of 25 and 75 °C, for conductors above 100 °C (IEEE Std 738-2023, 4.4.6) |
-| `--axial-stiffness` | the table's (ACSR), else not written | EA in N, positive |
+| `--axial-stiffness` | the table's (ACSR), else not written | EA in N; over the type's total area it must be a modulus in [40, 210] GPa, which is for aluminium and steel that share the tension: for a hot ACSS line on its steel core alone, set `conductors.<line>.axial_stiffness` in the inputs file |
 | `--thermal-expansion` | the table's (ACSR, AAC), else not written | in 1/K, in [0, 1e-4] |
-| `--current` | not written | in A, in [0, 1e5] |
+| `--current` | not written | in A, in [0, 1e5]; heats the line; FLARE does not use it if `conductors.thermal_model` is not `ieee738` |
 | `--max-operating-temperature` | not written | in °C, in [0, 300]; rates the line's spans; FLARE stops if `conductors.thermal_model` is not `ieee738` |
 
 A value out of range stops the tool, which names the option.
@@ -110,10 +110,17 @@ What to know before using them:
   stringing tension the model understates the later sag.
 - ACSR's expansion holds while aluminium and steel share the tension. In a hot conductor the steel
   carries it alone and expands less (11.5e-6 per °C), so the model then overstates the sag. Bulletin
-  1724E-152 puts the change near 38 °C for 6/1 and 26/7 strands and near 75 °C for 18/1; it depends on
-  the span and its tension.
-- The five thermal keys (`absorptivity`, `emissivity`, `heat_capacity`, `resistance` with its
-  temperatures, `thermal_expansion`) are read only with `conductors.thermal_model = ieee738`.
+  1724E-152, on distribution lines, puts the change near 38 °C for 6/1 and 26/7 strands and near 75 °C for
+  18/1. It depends on the span, its tension and its permanent stretch; with
+  the same permanent stretch a tighter span reaches it at a higher temperature.
+- The thermal keys (`absorptivity`, `emissivity`, `heat_capacity`, `resistance` with its temperatures,
+  `thermal_expansion`, `current`) are read only with `conductors.thermal_model = ieee738`. Without it
+  FLARE prints a warning with their names at start-up and does not use them.
+- For the catalogs' sun set `conductors.thermal.solar_flux = 1033` (96.0 W/ft² in W/m²). FLARE's default
+  is 0, no sun, which rates Drake at 75 °C about 10 % higher.
+- Above 100 °C IEEE Std 738-2023 (4.4.6) asks for the resistance at 200 °C. The catalogs give it for
+  ACSS only (`--hot`). For ACSR, AAC and AAAC the model extends the line through 25 and 75 °C. For the ACSS
+  sizes, which have ACSR's strands, that is at most 2.0 % from the printed resistance at 200 °C.
 - Absorptivity and emissivity depend on the conductor's age and surface, not on its type.
 - One conductor is written. A bundle needs its own diameter, mass, stiffness and resistance.
 - The AAAC alloy takes aluminium's specific heat.

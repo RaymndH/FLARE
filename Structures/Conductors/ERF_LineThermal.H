@@ -246,6 +246,11 @@ public:
     double temperature (std::size_t i, unsigned m) const { return m_T[i][m]; }
     /** Span k's mean conductor temperature now, and its reference temperature [C]. */
     double span_temperature (std::size_t i, int k) const;
+    /** Span k's length change from its reference length, relative to it: alpha (T - T_ref), negative for a shorter span. */
+    double span_thermal_strain (std::size_t i, int k) const
+    {
+        return m_p[i].thermal_expansion * (span_temperature(i, k) - span_reference_temperature(i, k));
+    }
     double span_reference_temperature (std::size_t i, int k) const { return m_Tref[i][static_cast<std::size_t>(k)]; }
     /** Span k's reference unstretched length [m] (at span_reference_temperature). */
     double span_reference_length (std::size_t i, int k) const { return m_Lref[i][static_cast<std::size_t>(k)]; }

@@ -141,7 +141,9 @@ conductors.thermal.solar_flux = 0.0        # Real in [0, 1500] (W/m^2). The sun'
                                                 #   them. Default: 0
 #conductors.thermal.reference_temperature = 15.0  # Real in [-50, 300] (C). The temperature at which the spans have
                                                 #   their input lengths. Default: none (each span's mean steady
-                                                #   temperature at the first step)
+                                                #   temperature at the first step). The first step changes the
+                                                #   lengths at once: set capacity_check_start past the time the
+                                                #   lines need to settle. A restart must give the same value or none
 conductors.thermal.towers = false          # true or false. The towers' steel temperature: every member of every
                                                 #   tower that bends as a frame follows EN 1993-1-2's heat balance of
                                                 #   unprotected steel under the fire, and the frame is rebuilt as the

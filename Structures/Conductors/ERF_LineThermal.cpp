@@ -198,6 +198,10 @@ std::vector<FireSource> gather_fire_sources (const StructureFire& fire, const st
                 for (int j = lo3.y; j <= hi3.y; ++j) {
                     for (int i = lo3.x; i <= hi3.x; ++i) {
                         const double v = static_cast<double>(a(i, j, k));
+                        if (!std::isfinite(v)) {
+                            Abort("conductors.thermal_model: the fire's heat release is not finite in fire cell (" +
+                                  std::to_string(i) + ", " + std::to_string(j) + ")");
+                        }
                         if (!(v > 0.0)) { continue; }
                         const double x = static_cast<double>(plo[0]) + (i + 0.5) * static_cast<double>(dx[0]);
                         const double y = static_cast<double>(plo[1]) + (j + 0.5) * static_cast<double>(dx[1]);
@@ -624,6 +628,7 @@ void LineThermal::write_checkpoint (const std::string& dir) const
             out << "\n";
         }
     }
+    out.close();   // a small file is still in the stream's buffer: a full disk shows only once it is written out
     if (!out) { Abort("cannot write the conductor checkpoint '" + dir + "/thermal'"); }
 }
 
@@ -632,7 +637,8 @@ void LineThermal::restore (const std::string& dir, std::vector<std::unique_ptr<C
     m_restored = true;
     if (!erf_actuator::file_exists_everywhere(dir + "/thermal")) {
         Print() << "conductors: the checkpoint '" << dir << "' holds no conductor temperatures; they start at the restart, "
-                << "at their steady temperatures without the fire, and the spans' lengths are taken as they are then\n";
+                << "at their steady temperatures without the fire, and the spans' input lengths belong to "
+                << (m_s.reference_temperature_given ? "conductors.thermal.reference_temperature\n" : "those temperatures\n");
         return;
     }
     Vector<char> chars;
@@ -665,11 +671,25 @@ void LineThermal::restore (const std::string& dir, std::vector<std::unique_ptr<C
         read_n(m_span_T[i], nk);
         read_n(m_Tref[i], nk);
         read_n(m_Lref[i], nk);
+        // the lengths belong to the temperatures they were taken at: a restart may not change them
+        for (std::size_t k = 0; m_s.reference_temperature_given && k < nk; ++k) {
+            if (m_Tref[i][k] != m_s.reference_temperature) {
+                std::ostringstream msg;
+                msg << std::setprecision(10) << "conductors.thermal.reference_temperature = " << m_s.reference_temperature
+                    << " C, but the checkpoint '" << dir << "/thermal' holds " << m_Tref[i][k] << " C for span " << k + 1 << " of line "
+                    << m_names[i] << ": a restart keeps the temperature its spans' input lengths belong to; give the value of the run "
+                    << "being restarted, or leave the key out";
+                Abort(msg.str());
+            }
+        }
         m_E[i].assign(nn, 0.0);
         m_air[i].assign(nn, {{0.0, 0.0, 0.0}});
     }
     m_started = true;
     set_lengths(lines);
+    if (!m_s.reference_temperature_given) {
+        Print() << "conductors: the spans' input lengths belong to the temperatures the checkpoint holds, not to this restart's first step\n";
+    }
 }
 
 } // namespace erf_conductors
