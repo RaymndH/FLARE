@@ -221,3 +221,38 @@ TEST(RothermelCellMoisture, TheCoefficientOptionsReachEveryCell)
         EXPECT_NE(on.beta, off.beta) << "wrf_bmst_compat deflates the load, so the packing ratio";
     }
 }
+
+/**
+ * erf.fire.wrf_net_fuel_load_formula = "wrf" reaches the per-cell coefficients
+ * too: in both cells, at each one's own moistures, I_R and R0 grow by exactly
+ * [w_0/(1+S_T)] / [w_0 (1-S_T)] = 1/(1-S_T^2) and the packing ratio stays.
+ */
+TEST(RothermelCellMoisture, TheWrfNetFuelLoadReachesEveryCell)
+{
+    TwoCells g;
+    const FuelModelParams fp10 = get_fuel_params(10, FUEL_SET_ANDERSON13);
+    MultiFab mc(g.ba, g.dm, 5, 0), rc_on(g.ba, g.dm, ROTHERMEL_RC_NCOMP, 0), rc_off(g.ba, g.dm, ROTHERMEL_RC_NCOMP, 0);
+    set_moistures(mc);
+    build_cell_rothermel_coefficients(rc_on, mc, nullptr, nullptr, 0, FUEL_SET_ANDERSON13, -1.0_rt, fp10,
+                                      true, fire_wind_limit::rothermel, /*rothermel A*/ false, /*bmst*/ false,
+                                      /*wrf net load*/ true);
+    build_cell_rothermel_coefficients(rc_off, mc, nullptr, nullptr, 0, FUEL_SET_ANDERSON13, -1.0_rt, fp10,
+                                      true, fire_wind_limit::rothermel);
+    const Real S_T = 0.0555_rt;
+    const Real ratio = 1.0_rt / (1.0_rt - S_T * S_T);
+    const RothermelComputed want[2] = {
+        rothermel_coefficients(fp10, 0.06_rt, 0.07_rt, 0.08_rt, true, fire_wind_limit::rothermel, false, false, true),
+        rothermel_coefficients(fp10, 0.20_rt, 0.21_rt, 0.22_rt, true, fire_wind_limit::rothermel, false, false, true)};
+    for (MFIter mfi(rc_on); mfi.isValid(); ++mfi) {
+        for (int i = 0; i < 2; ++i) {
+            SCOPED_TRACE(::testing::Message() << "cell " << i);
+            const RothermelComputed on  = unpack_rothermel(rc_on.const_array(mfi), i, 0);
+            const RothermelComputed off = unpack_rothermel(rc_off.const_array(mfi), i, 0);
+            EXPECT_NEAR(on.I_R, want[i].I_R, REL * want[i].I_R);
+            EXPECT_NEAR(on.R0, want[i].R0, REL * want[i].R0);
+            EXPECT_NEAR(on.I_R, off.I_R * ratio, REL * on.I_R);
+            EXPECT_NEAR(on.R0, off.R0 * ratio, REL * on.R0);
+            EXPECT_EQ(on.beta, off.beta) << "the packing ratio keeps w_0";
+        }
+    }
+}

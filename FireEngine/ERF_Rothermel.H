@@ -302,7 +302,8 @@ RothermelComputed rothermel_coefficients(const FuelModelParams& fp,
                                          bool use_wind_limit = true,
                                          int wind_limit_mode = fire_wind_limit::rothermel,
                                          bool use_rothermel_a_formula = false,
-                                         bool wrf_bmst_compat = false) noexcept
+                                         bool wrf_bmst_compat = false,
+                                         bool use_wrf_net_fuel_load = false) noexcept
 {
     using amrex::Real;
     RothermelComputed rc;
@@ -345,8 +346,16 @@ RothermelComputed rothermel_coefficients(const FuelModelParams& fp,
 
     // ===================================================================
     // 2. Net fuel load (Eq. 24)
+    //
+    // Rothermel (1972) writes w_n = w_0 * (1 - S_T), ERF's default
+    // (erf.fire.wrf_net_fuel_load_formula = "rothermel"). WRF-Fire computes
+    // wn = fuelload / (1 + st(k)) instead (phys/module_fr_fire_phys.F,
+    // set_fire_params). The two differ by 1/(1 - S_T^2) = 1.0031 for
+    // S_T = 0.0555, the value WRF-Fire's fuel table carries for every
+    // category, and w_n enters I_R, hence R0, linearly. "wrf" selects
+    // WRF-Fire's form; the packing ratio and bulk density keep w_0 either way.
     // ===================================================================
-    Real w_n = w_0 * (1.0 - S_T);
+    Real w_n = use_wrf_net_fuel_load ? (w_0 / (1.0 + S_T)) : (w_0 * (1.0 - S_T));
 
     // ===================================================================
     // 3. Bulk density and packing ratio (Eq. 24)
@@ -473,6 +482,11 @@ RothermelComputed rothermel_coefficients(const FuelModelParams& fp,
  *                        Default false: ERF's w_d1/w_d10/... are already
  *                        oven-dry, so this is a WRF-compatibility knob, not
  *                        a physical correction (erf.fire.wrf_bmst_compat).
+ * @param[in] use_wrf_net_fuel_load  Net fuel load: false (default)
+ *                        Rothermel's w_n = w_0*(1-S_T); true WRF-Fire's
+ *                        w_n = w_0/(1+S_T) (module_fr_fire_phys.F), larger by
+ *                        1/(1-S_T^2) = 1.0031, which scales I_R and R0 alike
+ *                        (erf.fire.wrf_net_fuel_load_formula = "wrf").
  * @return RothermelComputed with precomputed coefficients
  *
  * Implements the full Rothermel model:
@@ -489,7 +503,8 @@ RothermelComputed compute_rothermel_params(const FuelModelParams& fp,
                                            bool use_wind_limit = true,
                                            int wind_limit_mode = fire_wind_limit::rothermel,
                                            bool use_rothermel_a_formula = false,
-                                           bool wrf_bmst_compat = false);
+                                           bool wrf_bmst_compat = false,
+                                           bool use_wrf_net_fuel_load = false);
 
 /**
  * @brief Compute rate-of-spread for a single fire cell (GPU kernel)
@@ -661,8 +676,10 @@ struct RothermelCellInputs
  * @param[in]  M_live     Live moisture for the Scott-Burgan transfer
  * @param[in]  fp_uniform The uniform fuel
  * @param[in]  use_wind_limit, wind_limit_mode  erf.fire.use_wind_limit, wind_limit
- * @param[in]  use_rothermel_a_formula, wrf_bmst_compat  erf.fire.reaction_velocity_formula
- *                        = "rothermel" and erf.fire.wrf_bmst_compat, as for
+ * @param[in]  use_rothermel_a_formula, wrf_bmst_compat, use_wrf_net_fuel_load
+ *                        erf.fire.reaction_velocity_formula = "rothermel",
+ *                        erf.fire.wrf_bmst_compat and
+ *                        erf.fire.wrf_net_fuel_load_formula = "wrf", as for
  *                        compute_rothermel_params(), so the per-cell path
  *                        (rothermel_cell_moisture) honours them too
  */
@@ -677,7 +694,8 @@ void build_cell_rothermel_coefficients(amrex::MultiFab& rc_cell,
                                        bool use_wind_limit,
                                        int wind_limit_mode,
                                        bool use_rothermel_a_formula = false,
-                                       bool wrf_bmst_compat = false);
+                                       bool wrf_bmst_compat = false,
+                                       bool use_wrf_net_fuel_load = false);
 
 /// Entries in the per-fuel Rothermel table, one per fuel table slot.
 inline constexpr int ROTHERMEL_TABLE_SIZE = 70;   ///< FUEL_SLOT_COUNT: 0 non-burnable, 1-13 Anderson, 14-53 Scott-Burgan, 54-69 deck-defined
@@ -705,6 +723,9 @@ inline constexpr int ROTHERMEL_TABLE_SIZE = 70;   ///< FUEL_SLOT_COUNT: 0 non-bu
  *                        (erf.fire.reaction_velocity_formula = "rothermel")
  * @param[in] wrf_bmst_compat Deflate w_0 by (1-bmst) before Rothermel; see
  *                        compute_rothermel_params() (erf.fire.wrf_bmst_compat)
+ * @param[in] use_wrf_net_fuel_load WRF-Fire's net load w_0/(1+S_T); see
+ *                        compute_rothermel_params()
+ *                        (erf.fire.wrf_net_fuel_load_formula = "wrf")
  * @return host-side vector of size ROTHERMEL_TABLE_SIZE
  */
 std::vector<RothermelComputed> build_fuel_rothermel_table(
@@ -717,7 +738,8 @@ std::vector<RothermelComputed> build_fuel_rothermel_table(
     const FuelModelParams* fp_tbl = nullptr,
     int wind_limit_mode = fire_wind_limit::rothermel,
     bool use_rothermel_a_formula = false,
-    bool wrf_bmst_compat = false);
+    bool wrf_bmst_compat = false,
+    bool use_wrf_net_fuel_load = false);
 
 /**
  * @brief Compute the rate-of-spread field with per-cell Rothermel coefficients

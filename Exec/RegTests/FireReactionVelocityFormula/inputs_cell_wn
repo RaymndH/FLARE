@@ -1,0 +1,7 @@
+FILE = inputs_base
+
+# inputs_cell with WRF-Fire's net fuel load: the head rate must be
+# 1/(1 - S_T^2) times inputs_cell's.
+erf.fire.moisture_dynamic = true
+erf.fire.rothermel_cell_moisture = true
+erf.fire.wrf_net_fuel_load_formula = "wrf"

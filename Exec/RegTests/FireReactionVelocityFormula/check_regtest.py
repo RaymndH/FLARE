@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """FireReactionVelocityFormula check: for each combination of
-erf.fire.reaction_velocity_formula ("albini" | "rothermel") and
-erf.fire.wrf_bmst_compat (false | true), calm and at 4.005 m/s, does the head
-rate ERF writes (head_ros_ms of the fire statistics CSV) equal the
+erf.fire.reaction_velocity_formula ("albini" | "rothermel"),
+erf.fire.wrf_bmst_compat (false | true) and erf.fire.wrf_net_fuel_load_formula
+("rothermel" | "wrf") that is run, calm and at 4.005 m/s, does the head rate
+ERF writes (head_ros_ms of the fire statistics CSV) equal the
 closed-form Rothermel rate of that combination?
 
 The closed form below is written from the papers (Rothermel 1972 with
 Albini's 1976 A, or Rothermel's own Eq. 39 A) in ERF's single-class layout:
-the 1-h SAV as the bed SAV and w_n = w_0 (1 - S_T). It checks that the two
-options reach the solver on the uniform-fuel path and on the per-fuel table of
-a fuel map; it is not a comparison with WRF-Fire.
+the 1-h SAV as the bed SAV and w_n = w_0 (1 - S_T), or w_0 / (1 + S_T) with
+the "wrf" net load. It checks that the options reach the solver on the
+uniform-fuel path and on the per-fuel table of a fuel map; it is not a
+comparison with WRF-Fire.
+
+The per-cell coefficients of erf.fire.moisture_dynamic are built from moistures
+the run computes. There the pair "cell_wn" / "cell" is checked: the rate is
+linear in the net load, so whatever the moisture the ratio of the two head
+rates is 1/(1 - S_T^2).
 
 Pass/fail: every run's relative error must be below TOL_PCT. The case itself
 is checked too: for every pair of combinations, at least one wind must put
@@ -32,25 +39,31 @@ WINDS = {"calm": 0.0, "wind": 4.005}
 M1 = 0.06
 TOL_PCT = 0.01         # the CSV carries six significant digits
 SEP_PCT = 2 * TOL_PCT  # the smallest separation of a pair over the two winds
-COMBOS = ("albini", "albini_bmst", "rothermel", "rothermel_bmst")
+COMBOS = ("albini", "albini_bmst", "rothermel", "rothermel_bmst", "rothermel_bmst_wn")
 FM1 = dict(w0=0.034, sigma=3500.0, delta=1.0, Mx=0.12, h=8000.0, S_T=0.0555, S_e=0.010, rho_p=32.0)
+# deck: (reaction_velocity_formula, wrf_bmst_compat, wrf_net_fuel_load_formula)
 DECKS = {
-    "albini":             ("albini", False),
-    "albini_bmst":        ("albini", True),
-    "rothermel":          ("rothermel", False),
-    "rothermel_bmst":     ("rothermel", True),
-    "rothermel_bmst_map": ("rothermel", True),
+    "albini":                ("albini", False, "rothermel"),
+    "albini_bmst":           ("albini", True, "rothermel"),
+    "rothermel":             ("rothermel", False, "rothermel"),
+    "rothermel_bmst":        ("rothermel", True, "rothermel"),
+    "rothermel_bmst_map":    ("rothermel", True, "rothermel"),
+    "rothermel_bmst_wn":     ("rothermel", True, "wrf"),
+    "rothermel_bmst_wn_map": ("rothermel", True, "wrf"),
 }
+# the per-cell pair: (deck with the "wrf" net load, its reference)
+CELL_PAIR = ("cell_wn", "cell")
+CELL_RATIO = 1.0 / (1.0 - FM1["S_T"] ** 2)
 
 
-def rothermel_fm1(formula, wrf_bmst_compat, M_f, U):
+def rothermel_fm1(formula, wrf_bmst_compat, net_load, M_f, U):
     """Head rate [m/s] of FM1 (only a 1-h load, so the dead-weighted moisture
     is M1) at midflame wind U [m/s], no slope, no wind cap."""
     fp = FM1
     w0 = fp['w0']
     if wrf_bmst_compat:
         w0 = w0 * (1.0 - M_f / (1.0 + M_f))
-    w_n = w0 * (1 - fp['S_T'])
+    w_n = w0 / (1 + fp['S_T']) if net_load == "wrf" else w0 * (1 - fp['S_T'])
     rho_b = w0 / fp['delta']
     beta = rho_b / fp['rho_p']
     s = max(fp['sigma'], 100.0)
@@ -87,14 +100,25 @@ def check(rates):
     """rates: {(deck, wind): head rate}. Returns the list of failures."""
     failures = []
     for (deck, wind), ros in sorted(rates.items()):
-        formula, bmst = DECKS[deck]
-        ref = rothermel_fm1(formula, bmst, M1, WINDS[wind])
+        if deck in CELL_PAIR:
+            continue
+        formula, bmst, net_load = DECKS[deck]
+        ref = rothermel_fm1(formula, bmst, net_load, M1, WINDS[wind])
         err = abs(ros - ref) / ref * 100.0
         flag = "ok" if err < TOL_PCT else "FAIL"
-        print(f"{deck:20s} {wind:5s} formula={formula:9s} wrf_bmst_compat={bmst!s:5s} "
+        print(f"{deck:21s} {wind:5s} formula={formula:9s} wrf_bmst_compat={bmst!s:5s} net_load={net_load:9s} "
               f"ERF {ros:.6g} m/s  closed form {ref:.6g} m/s  error {err:.4f} %  {flag}")
         if err >= TOL_PCT:
             failures.append(f"{deck} {wind}: error {err:.4f} % >= {TOL_PCT} %")
+    for wind in WINDS:
+        ros, base = (rates[(deck, wind)] for deck in CELL_PAIR)
+        ratio = ros / base if base > 0.0 else float("nan")
+        err = abs(ratio / CELL_RATIO - 1.0) * 100.0
+        ok = err < TOL_PCT   # False for a NaN
+        print(f"{'/'.join(CELL_PAIR):21s} {wind:5s} ERF {ros:.6g} / {base:.6g} m/s = {ratio:.6f}  "
+              f"1/(1 - S_T^2) = {CELL_RATIO:.6f}  error {err:.4f} %  {'ok' if ok else 'FAIL'}")
+        if not ok:
+            failures.append(f"{'/'.join(CELL_PAIR)} {wind}: ratio {ratio:.6f}, expected {CELL_RATIO:.6f}")
     return failures + separation_failures(WINDS)
 
 
@@ -115,7 +139,7 @@ def separation_failures(winds):
 
 def run_checks(directory):
     rates = {}
-    for deck in DECKS:
+    for deck in (*DECKS, *CELL_PAIR):
         for wind in WINDS:
             path = os.path.join(directory, f"fire_stats_{deck}_{wind}.csv")
             try:
@@ -126,19 +150,25 @@ def run_checks(directory):
 
 
 def self_test():
-    """The right rates pass; a run that ignored wrf_bmst_compat, or one that
-    ignored reaction_velocity_formula, fails."""
+    """The right rates pass; a run that ignored wrf_bmst_compat,
+    reaction_velocity_formula or wrf_net_fuel_load_formula fails."""
+    # the per-cell pair at a moisture off M1: the ratio must not depend on it
+    cell_decks = {"cell": ("albini", False, "rothermel"), "cell_wn": ("albini", False, "wrf")}
+
     def write(directory, override):
-        for deck in DECKS:
+        for deck, options in {**DECKS, **cell_decks}.items():
             for wind, u in WINDS.items():
-                formula, bmst = override.get(deck, DECKS[deck])
+                M_f = 1.01 * M1 if deck in cell_decks else M1
                 with open(os.path.join(directory, f"fire_stats_{deck}_{wind}.csv"), "w") as f:
                     f.write("step,head_ros_ms\n")
-                    f.write(f"5,{rothermel_fm1(formula, bmst, M1, u):.6g}\n")
+                    f.write(f"5,{rothermel_fm1(*override.get(deck, options), M_f, u):.6g}\n")
     cases = [("right rates", {}, True),
-             ("albini_bmst ignores wrf_bmst_compat", {"albini_bmst": ("albini", False)}, False),
-             ("rothermel deck ignores the formula", {"rothermel": ("albini", False)}, False),
-             ("map deck ignores both options", {"rothermel_bmst_map": ("albini", False)}, False)]
+             ("albini_bmst ignores wrf_bmst_compat", {"albini_bmst": ("albini", False, "rothermel")}, False),
+             ("rothermel deck ignores the formula", {"rothermel": ("albini", False, "rothermel")}, False),
+             ("map deck ignores both options", {"rothermel_bmst_map": ("albini", False, "rothermel")}, False),
+             ("wn deck ignores the net load", {"rothermel_bmst_wn": ("rothermel", True, "rothermel")}, False),
+             ("wn map deck ignores the net load", {"rothermel_bmst_wn_map": ("rothermel", True, "rothermel")}, False),
+             ("per-cell deck ignores the net load", {"cell_wn": ("albini", False, "rothermel")}, False)]
     ok = True
     for name, override, should_pass in cases:
         with tempfile.TemporaryDirectory() as d:

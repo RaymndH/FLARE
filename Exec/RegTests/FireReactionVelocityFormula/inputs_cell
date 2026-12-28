@@ -1,0 +1,9 @@
+FILE = inputs_base
+
+# The per-cell coefficient field: with erf.fire.moisture_dynamic each cell's
+# coefficients are built from its own dead moistures by
+# build_cell_rothermel_coefficients(). This is the reference of inputs_cell_wn;
+# the two are compared with each other, so the check does not depend on where
+# the moisture model takes the moisture.
+erf.fire.moisture_dynamic = true
+erf.fire.rothermel_cell_moisture = true
