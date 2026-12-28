@@ -259,7 +259,8 @@ bool read_phreeqc_netcdf(MultiFab& mf, const DustGrid& dg,
 #endif
 }
 
-namespace {
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace erf_phreeqc_reader_impl {
 /// Copy src into dst where site_id == site (1-based), valid cells only.
 void copy_where_site(MultiFab& dst, const MultiFab& src, const MultiFab& site_id, int site)
 {
@@ -274,7 +275,8 @@ void copy_where_site(MultiFab& dst, const MultiFab& src, const MultiFab& site_id
         });
     }
 }
-} // namespace
+} // namespace erf_phreeqc_reader_impl
+using namespace erf_phreeqc_reader_impl;
 
 void update_dust_from_phreeqc(MultiFab&       dust_crust_index,
                               MultiFab&       dust_silt_frac,

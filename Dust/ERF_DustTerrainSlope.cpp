@@ -7,9 +7,10 @@
 
 using namespace amrex;
 
-namespace {
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace erf_dust_terrain_slope_impl {
 
-static bool read_terrain_onto_dust_grid(
+bool read_terrain_onto_dust_grid(
     MultiFab& z_dust_nd,
     const DustGrid& dg,
     const std::string& fname)
@@ -156,7 +157,8 @@ static bool read_terrain_onto_dust_grid(
     return true;
 }
 
-} // namespace
+} // namespace erf_dust_terrain_slope_impl
+using namespace erf_dust_terrain_slope_impl;
 
 void compute_dust_terrain_slopes(
     MultiFab& dust_slopes,

@@ -15,6 +15,21 @@ set_tests_properties(CompareDataLogs_Groups
     PROCESSORS 1
     LABELS "unit;conductors")
 
+# The script that lays out what failed gold tests wrote as gold files (collect_conductor_golds.py; CI
+# uploads its output): changed files only, one plotfile for all tests that share a gold, nothing from a
+# run that stopped. Python only, no ERF run; a shell script stands in for fcompare.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND AND NOT WIN32)
+  add_test(NAME CollectConductorGolds
+           COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/Structures/Tests/tests/test_collect_conductor_golds.py")
+  set_tests_properties(CollectConductorGolds PROPERTIES LABELS "unit;conductors" TIMEOUT 300 PROCESSORS 1)
+  # What RunConductors.cmake checks after a run: shell scripts stand in for the simulation and fcompare.
+  add_test(NAME RunConductorsSelfTest
+           COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/Structures/Tests/tests/test_run_conductors.py"
+                   "${CMAKE_COMMAND}")
+  set_tests_properties(RunConductorsSelfTest PROPERTIES LABELS "unit;conductors" TIMEOUT 300 PROCESSORS 1)
+endif()
+
 # Power-line conductors (MoorDyn-C lines): single spans, circuits, towers and transformers,
 # against golds and across restarts, and start-up checks of their inputs
 #=============================================================================
@@ -28,9 +43,9 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   # whose source integral is checked; EXTRA_LOGS lists further logs (space separated), each
   # compared with the gold of its file name followed by GOLD_SUFFIX (".gold" for the stub,
   # ".moordyn.gold" for the real library). OPTIONS (space-separated key=value inputs) follow the deck
-  # on the command line: a variant of the deck, such as its old forms of a model against the golds
-  # written before the model changed. RunConductors.cmake compares the components of one
-  # vector, a tower's loads say, normwise (Tests/ConductorLogGroups.cmake).
+  # on the command line: a variant of the deck, such as the old forms of a model against golds of
+  # their own. RunConductors.cmake compares the components of one
+  # vector, a tower's loads say, normwise (Structures/Tests/ConductorLogGroups.cmake).
   function(add_test_conductors TEST_NAME TEST_FILES_DIR PLTFILE LOG GOLD_LOG SIGDIGITS PLOT_GOLD_NAME)
       cmake_parse_arguments(ATC "" "TOTALS;EXTRA_LOGS;GOLD_SUFFIX;OPTIONS" "" ${ARGN})
       setup_test()
@@ -138,8 +153,8 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   # span's largest tension in S1.dat first passes it at t = 1.875 s, between two level-0 steps: the
   # first row of failures.dat must carry that time (a check at level 0's steps would give 2.0 s), the
   # case is required to cross off level 0's steps, and capacities.csv's peak demand must be the largest
-  # tension in S1.dat. The pins sit close to the tension (13892 N is crossed at 13892.16 N after
-  # 13891.89 N; 13890.45 N below, at 13890.53 N after 13890.39 N): a change of 1e-5 in the flow
+  # tension in S1.dat. The pins sit close to the tension (13892 N is crossed at 13892.08 N after
+  # 13891.97 N; 13890.45 N below, at 13890.52 N after 13890.39 N): a change of 1e-5 in the flow
   # can move a crossing, and then these capacities are set again from the new S1.dat.
   if(ERF_MOORDYN_USE_STUB)
     set(_cap_dir ${CMAKE_CURRENT_BINARY_DIR}/test_files/Conductors_Capacities_TwoLevel)
@@ -290,7 +305,7 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
       endforeach()
       add_test_restart_parity(Conductors_FireHeating_Restart Conductors_FireHeating 20 40
           COMMON_OPTIONS "erf.plot_file_1=plt erf.plot_vars_1=density theta x_velocity"
-          DATALOG "conductors/conductor_temperature.dat S1.dat" DATALOG_SIGDIGITS 10 CHK_LEG_END 40)
+          DATALOG "conductors/conductor_temperature.dat conductors/conductor_rating.dat S1.dat" DATALOG_SIGDIGITS 10 CHK_LEG_END 40)
       set_tests_properties(Conductors_FireHeating_Restart PROPERTIES LABELS "regression;restart-parity;conductors;fire")
       # A lattice tower that bends as a generated frame (310 members), heated by a prescribed fire disc under it
       # (conductors.thermal.towers, EN 1993-1-2), in still air with passive coupling. check_tower_heating.py
@@ -353,6 +368,13 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   add_test_abort(Conductors_Thermal_RangeAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
       Conductors_PrescribedWind.i "conductors.S1.absorptivity must be in .0, 1."
       "conductors.thermal_model=ieee738 conductors.S1.absorptivity=1.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5")
+  # The span ratings: without the thermal model, and a limit out of range
+  add_test_abort(Conductors_Rating_NeedsModelAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
+      Conductors_PrescribedWind.i "conductors.S1.max_operating_temperature needs conductors.thermal_model = ieee738"
+      "conductors.S1.max_operating_temperature=100")
+  add_test_abort(Conductors_Rating_RangeAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
+      Conductors_PrescribedWind.i "conductors.S1.max_operating_temperature must be in .0, 300."
+      "conductors.thermal_model=ieee738 conductors.S1.absorptivity=0.5 conductors.S1.emissivity=0.5 conductors.S1.heat_capacity=1310 conductors.S1.thermal_expansion=1.9e-5 conductors.S1.max_operating_temperature=400")
   # The towers' heating: without the conductors' thermal model, without a frame tower, with a type's steel_temperature,
   # a value out of range, and a member that reaches 1200 C (a fire 500 times the case's).
   add_test_abort(Conductors_Thermal_TowersNeedModelAbort ${CMAKE_CURRENT_SOURCE_DIR}/test_files/Conductors_PrescribedWind
@@ -628,14 +650,14 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   # L1 must match their golds; the flow is Conductors_Terrain's, since nothing goes back into it. The
   # restart parity carries the towers' sway and the coupling's log across the checkpoint; its
   # checkpointing run goes on past the checkpoint (CHK_LEG_END), so the restart must drop those rows.
-  # The towers' old forms, for the legacy tests against the golds written before they changed.
+  # The towers' old forms, for the legacy tests, which have golds of their own (.legacy).
   set(_tower_drag_old_forms "conductors.lattice.diagonal_wind_factor=false conductors.lattice.arm_outside_shaft=false")
   set(_moving_logs "conductors/towers.dat conductors/tower_L1_t1_stats.csv")
   if(ERF_MOORDYN_USE_STUB)
     add_test_conductors(Conductors_MovingTowers Conductors_MovingTowers "plt00010" "conductors/L1_span2.dat"
                         "L1_span2.dat.gold" 8 Conductors_Terrain EXTRA_LOGS "${_moving_logs}" GOLD_SUFFIX ".gold")
     # the old forms of the one-mode towers (no wind-direction factor, the cross-arm's drag through the shaft at
-    # its height) give the towers' loads and sway and the span written before they changed
+    # its height), against their own golds of the towers' loads and sway and the span
     add_test_conductors(Conductors_MovingTowers_Legacy Conductors_MovingTowers "plt00010" "conductors/towers.dat"
                         "towers.dat.legacy.gold" 8 Conductors_Terrain
                         EXTRA_LOGS "conductors/L1_span2.dat conductors/tower_L1_t1_stats.csv" GOLD_SUFFIX ".legacy.gold"
@@ -705,7 +727,7 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
     add_test_conductors(Conductors_GeneratedTowers Conductors_GeneratedTowers "plt00010" "conductors/L1_span2.dat"
                         "L1_span2.dat.gold" 8 Conductors_Terrain EXTRA_LOGS "${_generated_logs}" GOLD_SUFFIX ".gold")
     # the old forms of the towers (no wind-direction factor, the cross-arm's drag through the shaft at its
-    # height, every generated angle at MSpin 0) give the towers' loads and sway written before they changed
+    # height, every generated angle at MSpin 0), against their own golds of the towers' loads and sway
     add_test_conductors(Conductors_GeneratedTowers_Legacy Conductors_GeneratedTowers "plt00010" "conductors/towers.dat"
                         "towers.dat.legacy.gold" 8 Conductors_Terrain
                         EXTRA_LOGS "conductors/tower_L1_t1_stats.csv" GOLD_SUFFIX ".legacy.gold"
@@ -847,7 +869,10 @@ if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_FFT AND ERF_ENABLE_MPI AND NOT WIN32 AND
   set_tests_properties(Conductors_SpansKeyAbort Conductors_AttachmentOutsideAbort Conductors_GeneratedFrameAbort
                        Conductors_MemberFileAbort Conductors_GustNeedsRANSAbort Conductors_GustKeyAbort
                        Conductors_GustPrescribedWindAbort Conductors_GustDragOnFlowAbort Conductors_GustEventTimeAbort
-                       Conductors_AnchorLevelMissingAbort
+                       Conductors_AnchorLevelMissingAbort Conductors_LineWidthNeedsDragAbort Conductors_TowerWidthAbort
+                       Conductors_Thermal_UnknownModelAbort Conductors_Thermal_MissingPropertyAbort
+                       Conductors_Thermal_RangeAbort Conductors_Thermal_TowersNeedModelAbort
+                       Conductors_Rating_NeedsModelAbort Conductors_Rating_RangeAbort
                        PROPERTIES LABELS "regression;conductors")
 endif()
 
@@ -861,12 +886,11 @@ endif()
 # source_y in conductors/total_load.dat times the step. With the drag on a level a finer level
 # covers, averaging down removes it (Ann's #5009 point): with ERF's check switched off and level 1
 # over the whole box, the lines on level 0 lost all of their drag. ERF's structure coupling now
-# stops that run (Conductors::support), which Conductors_Abort_FinerLevel* check. ERF does not
-# synchronise momentum fluxes at coarse/fine faces (no momentum reflux): the y-momentum crossing
-# a face normal to y, mostly the pressure term, is not the same on the two levels, and with the
-# finer patch's y-faces 75 to 150 m from the line the budget missed by 23 % to 111 %, a limit of
-# the multi-level coupling, not of the model. The finer levels here have coarse/fine faces only
-# normal to x or z, where the y-momentum flux has no pressure term.
+# stops that run (Conductors::support), which Conductors_Abort_FinerLevel* check. On a flat
+# compressible mesh the fine level now advances the momentum on its own x- and y-coarse/fine
+# faces (erf-model/ERF#5575). With a finer patch's y-faces 100 m and 150 m from the line,
+# the budget then missed by 0.6 % and 0.07 % (stub, not a test). The finer levels here have
+# coarse/fine faces only normal to x or z, where the y-momentum flux has no pressure term.
 #=============================================================================
 if(ERF_ENABLE_STRUCTURES AND ERF_ENABLE_MPI AND ERF_ENABLE_FCOMPARE AND NOT WIN32 AND ERF_PRECISION STREQUAL "DOUBLE")
   get_filename_component(_cmb_tools "${FCOMPARE_EXE}" DIRECTORY)

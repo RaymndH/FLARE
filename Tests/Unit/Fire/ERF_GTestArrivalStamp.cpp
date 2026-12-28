@@ -37,7 +37,8 @@ TEST(ArrivalStamp, CrossingTimeInterpolatesInTime)
 // nvcc refuses an extended __device__ lambda whose enclosing function is
 // private, as gtest's TestBody is: the bodies that launch kernels are
 // namespace-scope functions, and each TEST calls its own.
-namespace {
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace gtest_arrival_stamp {
 void ArrivalStamp_NewlyBurnedCellsTakeTheCrossingTime ()
 {
     // a strip of 40 x 4 cells of 5 m in two boxes; a planar front at x0 =
@@ -78,7 +79,8 @@ void ArrivalStamp_NewlyBurnedCellsTakeTheCrossingTime ()
         }
     }
 }
-}  // namespace
+} // namespace gtest_arrival_stamp
+using namespace gtest_arrival_stamp;
 
 TEST(ArrivalStamp, NewlyBurnedCellsTakeTheCrossingTime)
 {

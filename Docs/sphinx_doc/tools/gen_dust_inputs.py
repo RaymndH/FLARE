@@ -10,7 +10,7 @@ cannot drift apart. Run from the repository root after changing a dust input:
 
 Defaults and descriptions follow Dust/ERF_DustParams.H,
 Dust/ERF_FireDustCoupling.H (read in Dust/ERF_FlareDustModel.cpp) and
-Source/DataStructs/ERF_TurbStruct.H; edit the list below when those change.
+Source/DataStructs/ERF_TurbStruct.cpp; edit the list below when those change.
 """
 import os, sys, textwrap
 
@@ -206,7 +206,7 @@ p("erf.fire_dust_lofting_Q_ref", "Heat flux scale of the lofting factor "
   "its cap at 0.55 kW/m², below the 10-100 kW/m² of flaming cells, so it acts "
   "as an on/off switch there", "Real", "500.0")
 grp("MRF boundary layer with fire (FLARE)",
-    "Read from the ``erf`` prefix in ``Source/DataStructs/ERF_TurbStruct.H`` "
+    "Read from the ``erf`` prefix in ``Source/DataStructs/ERF_TurbStruct.cpp`` "
     "for the MRF scheme; every key also accepts a per-level ``_lev<N>`` form. "
     "See the MRF section of :ref:`PBLschemes`.")
 p("erf.pbl_mrf_fire_thermal_excess", "Add the fire surface heat flux to the "

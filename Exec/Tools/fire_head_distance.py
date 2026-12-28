@@ -8,21 +8,29 @@ distance at time t is the largest distance from the ignition point (ignitions_sp
 Writes <figs>/<case>_head.csv (min after ignition, head_km) and adds head_km (5-min list) to <figs>/summary.json.
 Run after fire_lines_fragility.py, which rewrites summary.json.
 """
-import csv, glob, json, os, sys
+import csv, json, os, sys
 import numpy as np
 import yt
 yt.set_log_level(50)
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))     # also under python -I
+import fire_lines_run
 
 if len(sys.argv) < 3 or any("=" not in arg for arg in sys.argv[2:]):
     sys.exit(__doc__.split("\n\n")[1])
 FIG = sys.argv[1]
 RUNS = dict(arg.split("=", 1) for arg in sys.argv[2:])
+if not os.path.isdir(FIG):
+    sys.exit(f"{FIG}: no such directory; run fire_lines_plot.py first")
 sp = os.path.join(FIG, "summary.json")
 summ = json.load(open(sp)) if os.path.exists(sp) else {}
 for c, run in RUNS.items():
-    t_ign, x0, y0 = map(float, [l for l in open(os.path.join(run, "ignitions_spinup.csv"))
-                                if not l.startswith("#")][0].split()[:3])
-    ds = yt.load(sorted(glob.glob(os.path.join(run, "plt_fire_?????")))[-1])
+    try:
+        _, x0, y0 = fire_lines_run.ignitions(run)[0]
+        last = fire_lines_run.fire_plotfiles(run)[-1]
+        t_ign = fire_lines_run.after_ignition(run, fire_lines_run.plotfile_time(last))
+    except fire_lines_run.RunError as e:
+        sys.exit(str(e))
+    ds = yt.load(last)
     g = ds.covering_grid(0, ds.domain_left_edge, ds.domain_dimensions)
     at = np.array(g["fire_arrival_time"])[:, :, 0]
     lo, hi = ds.domain_left_edge.d, ds.domain_right_edge.d

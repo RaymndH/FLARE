@@ -1,5 +1,5 @@
 # Self-test of the normwise column groups of Tests/CompareDataLogs.cmake (ERF_DATALOG_GROUPS) with
-# the groups the conductor tests use (Tests/ConductorLogGroups.cmake).
+# the groups the conductor tests use (Structures/Tests/ConductorLogGroups.cmake).
 #
 # The rows are two rows of the real-MoorDyn gold Conductors_ImmersedHills/towers.dat.moordyn.gold
 # (one tower, times 0 and 1.8 s). Compared field by field to four significant digits, the

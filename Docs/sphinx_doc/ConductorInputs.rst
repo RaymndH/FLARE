@@ -26,6 +26,11 @@ tower types, named in ``conductors.tower_types`` with blocks
 wind, which bend under their loads when the type has a ``frequency`` or a frame
 (``frame_file`` or ``frame_panels``).
 
+``Structures/Tools/wire_types`` writes the diameter, mass, strength, heat capacity and
+resistance of common ACSR, AAC, AAAC and ACSS conductors as a line's inputs. It also
+writes the axial stiffness of ACSR and the thermal expansion of ACSR and AAC; for the
+other types these must be set.
+
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | Parameter                                                 | Definition                                               | Acceptable Values    | Default                  |
 +===========================================================+==========================================================+======================+==========================+
@@ -129,13 +134,22 @@ wind, which bend under their loads when the type has a ``frequency`` or a frame
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<line>.resistance**                          | the conductor's AC resistance at the two                 | two Reals > 0,       | none                     |
 |                                                           | resistance_temperatures (ohm/m); linear between and      | staying positive     |                          |
-|                                                           | beyond them; not used without a current                  | from -150 to 3000 C; |                          |
-|                                                           |                                                          | needed with a        |                          |
-|                                                           |                                                          | current              |                          |
+|                                                           | beyond them; not used without a current or a             | from -150 to 3000 C; |                          |
+|                                                           | max_operating_temperature                                | needed with a        |                          |
+|                                                           |                                                          | current or an        |                          |
+|                                                           |                                                          | operating limit      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<line>.resistance_temperatures**             | the temperatures of the two resistance values (C); for   | two increasing Reals | 25 75                    |
-|                                                           | conductors heated past 100 C give 25 200 (IEEE Std       | in [-50, 500]        |                          |
-|                                                           | 738-2023, 4.4.6)                                         |                      |                          |
+|                                                           | conductors heated or rated past 100 C give 25 200 (IEEE  | in [-50, 500]        |                          |
+|                                                           | Std 738-2023, 4.4.6)                                     |                      |                          |
++-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
+| **conductors.<line>.max_operating_temperature**           | the conductor temperature the line's spans are rated for | Real in [0, 300];    | none: not rated          |
+|                                                           | (C): the current that holds the conductor there in the   | needs thermal_model  |                          |
+|                                                           | weather at each node, the lowest per span, with the      | = ieee738 and        |                          |
+|                                                           | fire's radiation and without it (conductor_rating.dat).  | resistance           |                          |
+|                                                           | The utility's operating limit, not the temperature at    |                      |                          |
+|                                                           | which the conductor is damaged; it changes nothing in    |                      |                          |
+|                                                           | the run                                                  |                      |                          |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.<line>.tower_type**                          | the suspension towers of the line are lattice towers of  | one of the tower     | none                     |
 |                                                           | this type, loaded by the wind on their members and by    | types; needs towers  |                          |
@@ -183,6 +197,7 @@ wind, which bend under their loads when the type has a ``frequency`` or a frame
 |                                                           | (<line>.moordyn.txt), ground.dat, total_load.dat,        |                      |                          |
 |                                                           | separation.dat, transformers.dat, towers.dat,            |                      |                          |
 |                                                           | coupling.dat, asce74.csv, gusts.csv, gust_series.dat,    |                      |                          |
+|                                                           | conductor_temperature.dat, conductor_rating.dat,         |                      |                          |
 |                                                           | the generated frames (frame_<tower>.dat), the frame      |                      |                          |
 |                                                           | towers' logs (tower_<tower>_frame.dat,                   |                      |                          |
 |                                                           | tower_<tower>_members.csv), the statistics of pairs,     |                      |                          |
@@ -348,10 +363,10 @@ wind, which bend under their loads when the type has a ``frequency`` or a frame
 | **conductors.thermal.solar_flux**                         | the sun's flux on the conductors, normal to them (W/m^2) | Real in [0, 1500]    | 0                        |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.thermal.reference_temperature**              | the temperature at which the spans have their input      | Real in [-50, 300]   | none: each span's mean   |
-|                                                           | unstretched lengths (C), a stringing temperature say     |                      | steady temperature at    |
-|                                                           |                                                          |                      | the first step (it       |
-|                                                           |                                                          |                      | starts at its input      |
-|                                                           |                                                          |                      | length)                  |
+|                                                           | unstretched lengths (C), a stringing temperature say.    |                      | steady temperature at    |
+|                                                           | The lines start at their input lengths: the first step   |                      | the first step (it       |
+|                                                           | changes them, at once; see capacity_check_start. A       |                      | starts at its input      |
+|                                                           | restart must give the same value or none                 |                      | length)                  |
 +-----------------------------------------------------------+----------------------------------------------------------+----------------------+--------------------------+
 | **conductors.thermal.towers**                             | the towers' steel temperature: every member of every     | Boolean; needs       | false                    |
 |                                                           | tower that bends as a frame follows EN 1993-1-2's heat   | thermal_model =      |                          |

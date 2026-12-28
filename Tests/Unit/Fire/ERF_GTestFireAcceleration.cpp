@@ -42,7 +42,8 @@ static constexpr double TOL = (sizeof(amrex::Real) == 8) ? 1e-12 : 1e-5;
 
 using namespace amrex;
 
-namespace {
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace gtest_fire_acceleration {
 
 constexpr int NY = 4;
 
@@ -127,7 +128,8 @@ Real accelerated_share (Real A, Real t)
     return (t + std::expm1(-A * t) / A) / t;
 }
 
-} // namespace
+} // namespace gtest_fire_acceleration
+using namespace gtest_fire_acceleration;
 
 TEST(FireAcceleration, StepMeanFactorIntegratesExactly)
 {
@@ -311,7 +313,7 @@ TEST(FireAcceleration, FrontClockContinuesAcrossTheLineConstant)
     EXPECT_NEAR(value_at(R, 10, 0), 0.5 * accel_step_mean_factor(1.0, 1.0), 100.0 * TOL);
 }
 
-namespace {
+namespace gtest_fire_acceleration {
 
 /// Head advance [m] of a planar FARSITE front from 10 burned columns after nsteps 1 s steps
 Real farsite_head_advance (const AccelerationParams& ap, Real R_E, int nsteps, int front_update)
@@ -384,7 +386,7 @@ Real levelset_front_advance (const AccelerationParams& ap, Real R_E, int nsteps)
     return -1.0;
 }
 
-} // namespace
+} // namespace gtest_fire_acceleration
 
 TEST(FireAcceleration, FarsiteFrontCoversTheAcceleratedDistance)
 {

@@ -426,8 +426,38 @@ if(ERF_TEST_PYTHON)
         TIMEOUT 120
         PROCESSORS 1
         LABELS "unit;fire")
+    # the damage limits of each line, from lines_config.json to lines_meta.json
+    add_test(NAME FireLinesLimits_Towers
+        COMMAND ${ERF_TEST_PYTHON} ${PROJECT_SOURCE_DIR}/Exec/Tools/test_fire_lines_limits.py Towers)
+    set_tests_properties(FireLinesLimits_Towers
+        PROPERTIES
+        TIMEOUT 120
+        PROCESSORS 1
+        LABELS "unit;fire")
+    # the reader of a fire-and-lines run's logs, on made-up ones
+    add_test(NAME FireLinesRun_Logs
+        COMMAND ${ERF_TEST_PYTHON} ${PROJECT_SOURCE_DIR}/Exec/Tools/test_fire_lines_run.py)
+    set_tests_properties(FireLinesRun_Logs
+        PROPERTIES
+        TIMEOUT 120
+        PROCESSORS 1
+        LABELS "unit;fire")
   else()
-    message(STATUS "FireLinesTowers_Tool not registered: ${ERF_TEST_PYTHON} has no numpy")
+    message(STATUS "FireLinesTowers_Tool, FireLinesLimits_Towers and FireLinesRun_Logs not registered: ${ERF_TEST_PYTHON} has no numpy")
+  endif()
+  # the same limits in fire_lines_fragility.py, which also needs scipy and matplotlib
+  execute_process(COMMAND ${ERF_TEST_PYTHON} -c "import numpy, scipy, matplotlib"
+      RESULT_VARIABLE _flare_scipy_rc OUTPUT_QUIET ERROR_QUIET)
+  if(_flare_scipy_rc EQUAL 0)
+    add_test(NAME FireLinesLimits_Fragility
+        COMMAND ${ERF_TEST_PYTHON} ${PROJECT_SOURCE_DIR}/Exec/Tools/test_fire_lines_limits.py Fragility)
+    set_tests_properties(FireLinesLimits_Fragility
+        PROPERTIES
+        TIMEOUT 300
+        PROCESSORS 1
+        LABELS "unit;fire")
+  else()
+    message(STATUS "FireLinesLimits_Fragility not registered: ${ERF_TEST_PYTHON} has no numpy, scipy or matplotlib")
   endif()
 endif()
 
@@ -821,6 +851,10 @@ add_test_fire_abort(FireFarsiteWinds_interval_abort FireFarsiteWinds inputs_pres
     "erf.fire.farsite_winds.interval must be 0 .off. or >= 60 s" "erf.fire.farsite_winds.interval=30")
 add_test_fire_abort(FireFarsiteWinds_key_without_interval_abort FireFarsiteWinds inputs_key_only
     "erf.fire.farsite_winds.units needs erf.fire.farsite_winds.interval > 0" "")
+# a folder in the prefix, as Windows writes it; the deck holds it because a
+# backslash on the command line does not reach the code on Windows
+add_test_fire_abort(FireFarsiteWinds_prefix_abort FireFarsiteWinds inputs_prefix
+    "erf.fire.farsite_winds.prefix must be a file name without" "")
 add_test_fire_abort(FireFarsiteWinds_coarsen_abort FireFarsiteWinds inputs_atmosphere
     "erf.fire.farsite_winds.coarsen = 7 must divide the fire grid, 60 x 20 cells" "erf.fire.farsite_winds.coarsen=7")
 
@@ -1279,6 +1313,8 @@ if(ERF_ENABLE_STRUCTURES)
   include(${PROJECT_SOURCE_DIR}/Structures/Tools/fragility_fit/FragilityFitTests.cmake)
   # the broken-wire state at rest: the independent reference's own tests (Python only)
   include(${PROJECT_SOURCE_DIR}/Structures/Tools/broken_wire/BrokenWireTests.cmake)
+  # the bare wire types and the inputs written from them (Python only)
+  include(${PROJECT_SOURCE_DIR}/Structures/Tools/wire_types/WireTypesTests.cmake)
 endif()
 
 # The dust coupling (ERF_ENABLE_DUST): flare always compiles its dust layer (Dust/), so an

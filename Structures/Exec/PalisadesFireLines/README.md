@@ -52,16 +52,17 @@ Fuel moisture:
 | File | What it is |
 |---|---|
 | `inputs` | the deck; the conductor block (from the `TRANSMISSION LINES` banner on) is the output of `fire_lines_towers.py` |
-| `lines_config.json` | the two OpenStreetMap ways, the box each is cut to, the shortest span, and which line has frame towers |
+| `lines_config.json` | the two OpenStreetMap ways, the box each is cut to, the shortest span, which line has frame towers, and (optional) each line's damage limits |
 | `osm_lines.json` | OpenStreetMap power lines in domain metres (output of `osm_power_lines.py`; ODbL, see below) |
-| `lines_meta.json` | the picked towers: points, heights, span lengths and still-air clearances |
+| `lines_meta.json` | the picked towers: points, heights, span lengths, still-air clearances and any damage limits |
 | `inflow_hrrr.txt` | inflow profile `z u v T` above the ground (output of `hrrr_profile.py`) |
 | `sounding_hrrr.txt` | ERF input sounding from the same column, with the moisture column set to zero |
 | `ignitions_spinup.csv` | the ignition schedule (`erf.fire.ignition.schedule_file`) |
 | `case.py` | `prepare` builds a run directory; `post` makes the figures and the summary |
 
 Shared tools in `Exec/Tools/`: `hrrr_profile.py`, `osm_power_lines.py`, `fire_lines_towers.py`,
-`make_landfire_fuel_map.py`, `fire_lines_plot.py`, `fire_lines_fragility.py`, `fire_head_distance.py`.
+`make_landfire_fuel_map.py`, `fire_lines_plot.py`, `fire_lines_fragility.py`,
+`fire_lines_limits.py`, `fire_lines_run.py` (reads the run's files), `fire_head_distance.py`, `make_map_movie.py`.
 
 ## Data and acknowledgements
 
@@ -105,7 +106,7 @@ FBFM40 fuel models; Andrews (2018), RMRS-GTR-371, for the BEHAVE multi-class spr
 ## How to run
 
 Needs Python 3 with numpy, rasterio, pyproj, matplotlib, yt and scipy, ffmpeg for the movie (skipped
-without it), and FLARE built with `-DERF_ENABLE_STRUCTURES=ON` against MoorDyn-C
+without it), Pillow and requests for `make_map_movie.py --fetch`, and FLARE built with `-DERF_ENABLE_STRUCTURES=ON` against MoorDyn-C
 (`Structures/setup_moordyn.sh`; the conductor model), `-DERF_ENABLE_FFT=ON` (the deck sets `erf.use_fft = 1`)
 and MPI. Herbie and pandas are needed only to
 remake the HRRR files; `gen_palisades.py` lists its own needs.
@@ -118,7 +119,13 @@ cd .. && python3 case.py post --basemap run/basemap_palisades_z14.tif
 ```
 
 `post` needs a basemap (any RGB GeoTIFF over the domain); `make_map_movie.py --fetch usgs` downloads the USGS
-imagery tiles once and writes it.
+imagery tiles once and writes it in `run/`. The credit printed on the map is the GeoTIFF's attribution tag, which
+that tool sets; give another basemap's credit with `--attribution`.
+
+Use a new directory for each run (`--run DIR`): FLARE appends to an existing `fire_stats.csv` and does not remove old
+plotfiles, so `prepare` stops when the directory holds the output of a run. `post` stops when the logs lack a span or
+a tower of `lines_meta.json`, when the time of a plotfile is not the one `fire_stats.csv` has at its step (it is then from
+another run), or when the run ended before the ignition. The path of the run directory must not contain `[`, `?` or `*`.
 
 `prepare` also checks that the deck's conductor block and `lines_meta.json` are the ones `fire_lines_towers.py`
 builds from `lines_config.json` over the terrain; it stops if either differs. A line's last span may be shorter
@@ -133,7 +140,30 @@ check can stop with "towers differ" even though nothing is wrong. Then remake th
 `lines_meta.json` over the new terrain as described below and look at the clearances it prints before using them.
 `post` writes into `run/figs/`: the burned-area map with the lines coloured by their peak temperature, a movie
 (needs ffmpeg), the line and tower temperatures against time, per-span and per-tower CSV files,
-`summary.json`, the fragility figure and the head distance.
+`summary.json`, the fragility figure and the head distance. The fragility figure sets each span's and each tower's own
+peak fire radiation against its peak temperature; only burning cells within 300 m (`conductors.thermal.cutoff_radius`) count.
+Peaks are the largest logged values, and the logs have a row every 5 steps (`conductors.diagnostics_int`). A curve is fitted only when flagged and unflagged items overlap in
+exposure; otherwise `summary.json` gives the reason (`no_fit`) and, where there is one, the range of the median.
+
+`lines_config.json` has no key for a line's current rating (`conductors.<line>.max_operating_temperature`). Put it, or any
+other extra conductor input, above the `TRANSMISSION LINES` banner of the deck; everything below the banner must be the
+output of `fire_lines_towers.py`.
+
+The damage flags use the limits of each line. Both are optional keys of a line in `lines_config.json`
+(`Exec/Tools/fire_lines_limits.py`); neither line of this case sets them:
+
+| Input | Default | Range | Effect |
+|---|---|---|---|
+| `wire_limit_C` | 100 C (chosen) | (0, 660] C | a span is flagged when its peak conductor temperature is above it |
+| `steel_limit_C` | 400 C (EN 1993-1-2) | (0, 1200) C | a tower is flagged when its peak steel temperature is above it; only for a line with `frames` true |
+
+`fire_lines_towers.py` copies them to `lines_meta.json`, where `post` reads them, and stops on a value out of range.
+The run does not use them, so a finished run can be post-processed again with other limits. After a change in
+`lines_config.json`, put the same key in the line's entry in this folder's `lines_meta.json` and in
+`run/lines_meta.json`, and run `post` again; it stops if `lines_config.json` and `run/lines_meta.json`
+differ. `prepare` checks this folder's copy. Lines with different limits get a curve and a
+colour of their own in the fragility figure. The limits are damage flags, not operating limits or ratings; a wire
+made to run hotter than ACSR needs a value of its own.
 
 To remake the inputs from the sources (not needed to run the case), in `run/` after `prepare` (the `T` path
 assumes the default `--run`):
@@ -153,8 +183,10 @@ python3 $T/fire_lines_towers.py ../lines_config.json --osm osm_lines.json --terr
 ```
 
 To use the remade files, put `conductor_block.txt` in place of the conductor block of `../inputs` (from the
-`TRANSMISSION LINES` banner to the end) and copy `lines_meta_new.json` to `../lines_meta.json`,
-`inflow_hrrr.txt` and `sounding_hrrr.txt` to `..`; `prepare` then checks them.
+`TRANSMISSION LINES` banner to the end), set `erf.most.pot_surf_temp` there to the second number of the first row of
+`sounding_hrrr.txt` (291.790 in the committed one), copy `lines_meta_new.json` to `../lines_meta.json`, and copy
+`osm_lines.json`, `inflow_hrrr.txt` and `sounding_hrrr.txt` to `..`. Then run `prepare` again: it checks the conductor
+block, the towers and the surface temperature.
 
 The HRRR answer can change slightly if NOAA reprocesses the archive; the committed files are the ones the
 results below were made with.
@@ -178,8 +210,7 @@ deprecated ones; ERF maps them to the same settings.
 The mean head speed over the first hour, from the head distance, is inside the satellite range. It is not
 steady: the head moves 2.2 km in the first 30 min (4.4 km/h, above the range), then stalls from 40 to 55 min. The fire runs south-west, away from both
 lines, so no span is reached and the line and tower temperatures stay near the air temperature. The head
-distance is the farthest burned cell from the ignition point in any direction, compared with the distance to
-one observed place; it does not check the direction of spread. It is measured from the centre of the 100 m
+distance is the farthest burned cell from the ignition point in any direction; it does not check the direction of spread. It is measured from the centre of the 100 m
 radius ignition. `head_ros_median_ms` in `summary.json` is the median front speed from `fire_stats.csv`, not
 the head distance over time; it is not compared.
 
@@ -194,7 +225,7 @@ not reach any span in this run, and the case is not set up for a line exposure s
 
 ## CTest
 
-None. The full run takes about two hours on 4 ranks, longer than the regression suite allows. The case was
+None. The full run takes about two and a half hours on 4 ranks, longer than the regression suite allows. The case was
 checked as follows instead:
 
 - `case.py prepare` rebuilds the conductor block and the tower file from `lines_config.json`; it stops unless
@@ -204,6 +235,14 @@ checked as follows instead:
   clearance over flat ground against the closed form $30 - 2.5 - W L^2/(8T)$, the picks along a straight line,
   the tower raising over a higher surface, and the stops on a repeated node and on fewer than 3 towers. It fails
   on a transposed read, a flipped sag, a missing insulator offset and a missing guard.
+- `Exec/Tools/test_fire_lines_limits.py` checks the damage limits of each line: from `lines_config.json` to
+  `lines_meta.json` with the range checks (CTest `FireLinesLimits_Towers`, needs numpy), and the flags of
+  `fire_lines_fragility.py` on made-up spans and towers (CTest `FireLinesLimits_Fragility`, needs numpy, scipy
+  and matplotlib). It fails when one limit, or one fitted curve, is used for all lines, when a fit is thrown off by items the fire
+  did not reach, when a curve is given for data that have none, and when a tower takes the exposure of its spans.
+- `Exec/Tools/test_fire_lines_run.py` checks `fire_lines_run.py`, which reads the run's logs, on made-up ones (CTest
+  `FireLinesRun_Logs`, needs numpy): a cut-off last row, a missing line, span or tower, repeated rows in `fire_stats.csv`,
+  plotfiles of another run, and the distance to a span. No test runs the plot, head-distance or map-movie tools.
 - The deck runs 4 steps from a fresh `run/` with `amrex.parmparse.verbose = 1` and reports no unused inputs.
-- `case.py post` on the finished run gives per-span, per-tower, head-distance and summary files identical to
-  those behind the numbers above.
+- The numbers above are from `case.py post` on the finished run, with the distance to a span taken at 25 points along it. The
+  tools now use the exact distance; they were not run again on this case.

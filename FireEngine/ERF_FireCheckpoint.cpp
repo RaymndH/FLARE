@@ -300,11 +300,11 @@ void FireLayer::read_checkpoint (const std::string& restart_chkfile, int search_
         // one source stencil a cell burned before the restart under-counts
         // the distance a direct source may claim (the quadrant update covers it).
         if (std::string(name) == "FireDispAccum" && ncomp_disk == 2 && mf->nComp() == 4) {
-            amrex::MultiFab two(mf->boxArray(), mf->DistributionMap(), 2, mf->nGrowVect());
-            VisMF::Read(two, prefix);
+            amrex::MultiFab two_comp(mf->boxArray(), mf->DistributionMap(), 2, mf->nGrowVect());
+            VisMF::Read(two_comp, prefix);
             mf->setVal(0.0);
             mf->setVal(-1.0, 3, 1);   // the clock at burn: stamped by the next update from the restarted clock
-            amrex::MultiFab::Copy(*mf, two, 0, 0, 2, 0);
+            amrex::MultiFab::Copy(*mf, two_comp, 0, 0, 2, 0);
             amrex::Print() << "[FIRE] Checkpoint FireDispAccum has 2 components (written before 2026-10);"
                            << " the FARSITE distance clock restarts from zero.\n";
             return;

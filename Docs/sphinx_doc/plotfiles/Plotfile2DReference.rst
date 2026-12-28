@@ -280,7 +280,12 @@ configuration and runtime details that cannot be inferred from metadata alone.
      - ``Radiation``
      - ``1``
      - ``FillMinus999WhenUnavailable``
-     - Shortwave albedo of the ground as the two-stream surface energy balance holds it: erf.radiation.surface_albedo_sw, or the wrfinput map with erf.radiation.seb_albedo_from_file; after the first sweep with the snow of erf.radiation.seb_snow_enable
+     - Shortwave albedo of the ground as the two-stream surface energy balance holds it: erf.radiation.surface_albedo_sw, or the wrfinput map with erf.radiation.seb_albedo_from_file; after the first sweep with the soil water of erf.radiation.seb_albedo_saturated and the snow of erf.radiation.seb_snow_enable; with erf.radiation.seb_albedo_sun_angle that for diffuse light (seb_albedo_dir is that for the direct beam)
+   * - ``seb_albedo_dir``
+     - ``Radiation``
+     - ``1``
+     - ``FillMinus999WhenUnavailable``
+     - Shortwave albedo of the ground for the direct beam with erf.radiation.seb_albedo_sun_angle: seb_albedo without its snow times 2.14 / (1 + 1.48 mu), at most 1, for a sun of zenith cosine mu > 0, with the snow of erf.radiation.seb_snow_enable blended onto it; seb_albedo on water, on a building footprint, without sun and until the first radiation call after a start, restart or regrid
    * - ``seb_emissivity``
      - ``Radiation``
      - ``1``
@@ -812,7 +817,7 @@ The selection contract and the value written after selection are separate:
        force-restore balance takes in its next step, per column. With
        ``erf.radiation.seb_heat_capacity_from_soil_water``, that of each column's soil at
        its current deep water :math:`q_{\text{deep}}` (see
-       :ref:`heat capacity from the soil water <sec:TwoStreamHeatCapacityFromSoilWater>`).
+       `heat capacity from the soil water <https://erf.readthedocs.io/en/latest/theory/Radiation.html#sec-twostreamheatcapacityfromsoilwater>`__).
        Otherwise the one value of the input
        ``erf.radiation.seb_surface_heat_capacity`` (or its start-up value from
        ``seb_soil_type``). Either way, ``-999`` on water columns of the land mask and
@@ -826,7 +831,7 @@ The selection contract and the value written after selection are separate:
      - Value: :math:`C_1` of the force-restore surface soil water [1] at each column's
        current surface water :math:`q_s`. With ``erf.radiation.seb_moisture_c1_from_soil``,
        Noilhan and Planton (1989) Eq. 19 of the column's soil, which the balance integrates
-       over each step (see :ref:`C1 from the soil and its water <sec:TwoStreamMoistureC1>`);
+       over each step (see `C1 from the soil and its water <https://erf.readthedocs.io/en/latest/theory/Radiation.html#sec-twostreammoisturec1>`__);
        1 on a land column whose map category has no texture in their Table 2. Otherwise 1.
        Either way, ``-999`` on water columns of the land mask and under building
        footprints, where the balance does not run, on a level whose balance does not run (a
@@ -836,8 +841,8 @@ The selection contract and the value written after selection are separate:
      - Selectable: fixed request name.
      - Value: the bare-soil share :math:`s` [1] of the latent heat in the surface layer's
        last two-source flux, the part :math:`C_1` takes from the surface layer; the canopy's
-       transpiration does not enter it (see :ref:`C1 from the soil and its water
-       <sec:TwoStreamMoistureC1>`). ``1`` without a canopy; below 0 where the soil takes up
+       transpiration does not enter it (see `C1 from the soil and its water
+       <https://erf.readthedocs.io/en/latest/theory/Radiation.html#sec-twostreammoisturec1>`__). ``1`` without a canopy; below 0 where the soil takes up
        vapor while the canopy transpires, above 1 where it takes up more than the net dew.
        ``-999`` on water columns of the land mask, under building footprints, before the
        level's first step (it is not part of the checkpoint), on a level whose balance does
@@ -852,7 +857,7 @@ The selection contract and the value written after selection are separate:
        or the land-use category's table value at ``start_datetime``; with
        ``erf.radiation.seb_leaf_area_index_follows_date`` the table value at the level's
        current model date (see
-       :ref:`leaf area index at the model date <sec:TwoStreamLeafAreaDate>`). ``0`` on a
+       `leaf area index at the model date <https://erf.readthedocs.io/en/latest/theory/Radiation.html#sec-twostreamleafareadate>`__). ``0`` on a
        land column of a land-use map category without vegetation. ``-999`` on water
        columns of the land mask, under building footprints, on a level whose balance does
        not run (a nest that does not reach the ground, or with

@@ -202,7 +202,7 @@ def fit(data):
         step, new = 1.0, None
         while step > 1.0e-12:
             new = log_likelihood(scaled, alpha + step * da, gamma + step * db)
-            if new >= ll:
+            if new >= ll - 1.0e-13 * abs(ll):      # at the maximum round-off decides the last digits
                 break
             step *= 0.5
         else:
