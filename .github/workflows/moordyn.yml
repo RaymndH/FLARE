@@ -4,8 +4,11 @@ name: Linux GCC MoorDyn
 # ERF's actuator core (Submodules/ERF), twice: built against the bundled MoorDyn stub library (no MoorDyn
 # installation needed) and against the real MoorDyn-C, installed with
 # Structures/setup_moordyn.sh. Both jobs run every unit test (the MoorDynSystem suite
-# answers from whichever library is linked), and the SubDyn-reader suite on
-# two ranks.
+# answers from whichever library is linked), the SubDyn-reader suite on
+# two ranks, and the conductor tests (ctest -L conductors). Those that compare with golds, and
+# most of their restart and start-up checks, need FFT and run in no other workflow. Where a
+# conductor test differs from its gold, the job uploads what the run wrote, laid out as the gold
+# files. Docs/sphinx_doc/CouplingToMoorDyn.rst says how to replace golds with them.
 
 on:
   push:
@@ -53,11 +56,14 @@ jobs:
     - name: Install Dependencies
       run: Submodules/ERF/Submodules/AMReX/.github/workflows/dependencies/dependencies.sh
 
+    - name: Install numpy (conductor-test scripts)
+      run: sudo apt-get install -y --no-install-recommends python3-numpy
+
     - name: Install CCache
       run: Submodules/ERF/Submodules/AMReX/.github/workflows/dependencies/dependencies_ccache.sh
 
-    - name: Set Up Cache
-      uses: actions/cache@v6
+    - name: Restore CCache
+      uses: actions/cache/restore@v6
       with:
         path: ~/.cache/ccache
         key: ccache-${{ github.workflow }}-${{ github.job }}-git-${{ github.sha }}
@@ -84,6 +90,8 @@ jobs:
           ${{github.workspace}};
 
     - name: Compile and Link
+      # bash, for pipefail: a failed build must stop here and not save its cache
+      shell: bash
       run: |
         export CCACHE_COMPRESS=1
         export CCACHE_COMPRESSLEVEL=10
@@ -95,6 +103,14 @@ jobs:
 
         ccache -s
         du -hs ~/.cache/ccache
+
+    - name: Save CCache
+      # here and not at the end of the job: a run whose golds changed fails, and the next push should not
+      # compile everything again
+      uses: actions/cache/save@v6
+      with:
+        path: ~/.cache/ccache
+        key: ccache-${{ github.workflow }}-${{ github.job }}-git-${{ github.sha }}
 
     - name: Report
       run: |
@@ -115,6 +131,45 @@ jobs:
       run: |
         ctest -R "flare_parallel_tests" --output-on-failure --no-tests=error
       working-directory: ${{runner.workspace}}/ERF/build
+
+    - name: Conductor Tests
+      id: conductors
+      # Two tests of two ranks at a time. Open MPI would bind both to the same two cores.
+      env:
+        OMPI_MCA_hwloc_base_binding_policy: none
+      run: |
+        # a build that lost FFT would register no gold test, and the rest would still pass
+        ctest -N -L conductors | grep "Conductors_Terrain" \
+          || { echo "::error::No conductor gold test is registered. Did the build lose FFT?"; exit 1; }
+        ctest -L conductors -j 4 --output-on-failure --no-tests=error
+      working-directory: ${{runner.workspace}}/ERF/build
+
+    - name: Collect Changed Conductor Golds
+      if: failure() && steps.conductors.outcome == 'failure'
+      shell: bash
+      run: |
+        {
+          echo "### Conductor golds"
+          echo "What the failed gold tests changed."
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        python3 Structures/Tests/collect_conductor_golds.py \
+          --build-dir "${{runner.workspace}}/ERF/build" --out "${{runner.workspace}}/conductor-golds" \
+          2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || true
+        echo '```' >> "$GITHUB_STEP_SUMMARY"
+        if [ -d "${{runner.workspace}}/conductor-golds" ]; then
+          echo "If the change is explained, the new golds are in the artifact conductor-golds-moordyn-stub. The other" \
+               "MoorDyn job has its own if it failed too. See \"Conductor golds\" in" \
+               "Docs/sphinx_doc/CouplingToMoorDyn.rst." >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Upload Changed Conductor Golds
+      if: failure() && steps.conductors.outcome == 'failure'
+      uses: actions/upload-artifact@v7
+      with:
+        name: conductor-golds-moordyn-stub
+        path: ${{runner.workspace}}/conductor-golds
+        if-no-files-found: ignore
 
     - name: Upload backtraces from failed tests
       if: failure()
@@ -138,26 +193,37 @@ jobs:
     - name: Install Dependencies
       run: Submodules/ERF/Submodules/AMReX/.github/workflows/dependencies/dependencies.sh
 
+    - name: Install numpy (conductor-test scripts)
+      run: sudo apt-get install -y --no-install-recommends python3-numpy
+
     - name: Install CCache
       run: Submodules/ERF/Submodules/AMReX/.github/workflows/dependencies/dependencies_ccache.sh
 
-    - name: Set Up Cache
-      uses: actions/cache@v6
+    - name: Restore CCache
+      uses: actions/cache/restore@v6
       with:
         path: ~/.cache/ccache
         key: ccache-${{ github.workflow }}-${{ github.job }}-git-${{ github.sha }}
         restore-keys: |
              ccache-${{ github.workflow }}-${{ github.job }}-git-
 
-    - name: Cache MoorDyn-C
+    - name: Restore MoorDyn-C
+      id: moordyn-cache
       # the install is keyed on the version and the setup script; setup_moordyn.sh leaves an existing install alone
-      uses: actions/cache@v6
+      uses: actions/cache/restore@v6
       with:
         path: ${{runner.workspace}}/moordyn
         key: moordyn-2.7.1-${{ hashFiles('Structures/setup_moordyn.sh') }}
 
     - name: Install MoorDyn-C
       run: Structures/setup_moordyn.sh --version 2.7.1 --prefix ${{runner.workspace}}/moordyn --src ${{runner.workspace}}/src --jobs 2
+
+    - name: Save MoorDyn-C
+      if: steps.moordyn-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{runner.workspace}}/moordyn
+        key: moordyn-2.7.1-${{ hashFiles('Structures/setup_moordyn.sh') }}
 
     - name: Configure Project and Generate Build System
       run: |
@@ -179,6 +245,8 @@ jobs:
           ${{github.workspace}};
 
     - name: Compile and Link
+      # bash, for pipefail: a failed build must stop here and not save its cache
+      shell: bash
       run: |
         export CCACHE_COMPRESS=1
         export CCACHE_COMPRESSLEVEL=10
@@ -190,6 +258,14 @@ jobs:
 
         ccache -s
         du -hs ~/.cache/ccache
+
+    - name: Save CCache
+      # here and not at the end of the job: a run whose golds changed fails, and the next push should not
+      # compile everything again
+      uses: actions/cache/save@v6
+      with:
+        path: ~/.cache/ccache
+        key: ccache-${{ github.workflow }}-${{ github.job }}-git-${{ github.sha }}
 
     - name: Report
       run: |
@@ -210,6 +286,45 @@ jobs:
       run: |
         ctest -R "flare_parallel_tests" --output-on-failure --no-tests=error
       working-directory: ${{runner.workspace}}/ERF/build
+
+    - name: Conductor Tests
+      id: conductors
+      # Two tests of two ranks at a time. Open MPI would bind both to the same two cores.
+      env:
+        OMPI_MCA_hwloc_base_binding_policy: none
+      run: |
+        # a build that lost FFT would register no gold test, and the rest would still pass
+        ctest -N -L conductors | grep "Conductors_Terrain" \
+          || { echo "::error::No conductor gold test is registered. Did the build lose FFT?"; exit 1; }
+        ctest -L conductors -j 4 --output-on-failure --no-tests=error
+      working-directory: ${{runner.workspace}}/ERF/build
+
+    - name: Collect Changed Conductor Golds
+      if: failure() && steps.conductors.outcome == 'failure'
+      shell: bash
+      run: |
+        {
+          echo "### Conductor golds"
+          echo "What the failed gold tests changed."
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        python3 Structures/Tests/collect_conductor_golds.py \
+          --build-dir "${{runner.workspace}}/ERF/build" --out "${{runner.workspace}}/conductor-golds" \
+          2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || true
+        echo '```' >> "$GITHUB_STEP_SUMMARY"
+        if [ -d "${{runner.workspace}}/conductor-golds" ]; then
+          echo "If the change is explained, the new golds are in the artifact conductor-golds-moordyn-real. The other" \
+               "MoorDyn job has its own if it failed too. See \"Conductor golds\" in" \
+               "Docs/sphinx_doc/CouplingToMoorDyn.rst." >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Upload Changed Conductor Golds
+      if: failure() && steps.conductors.outcome == 'failure'
+      uses: actions/upload-artifact@v7
+      with:
+        name: conductor-golds-moordyn-real
+        path: ${{runner.workspace}}/conductor-golds
+        if-no-files-found: ignore
 
     - name: Upload backtraces from failed tests
       if: failure()

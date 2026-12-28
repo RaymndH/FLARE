@@ -8,11 +8,15 @@
 # the lines put into the air, to SIGDIGITS digits: the spreading's normalisation is exact.
 #
 # With EXTRA_LOGS (space-separated files written by the run), each is compared the same way with
-# the gold <GOLD_DIR>/<file name><GOLD_SUFFIX>; a comma-separated table (.csv) is compared as a
-# whitespace-separated one.
+# the gold <GOLD_DIR>/<file name><GOLD_SUFFIX>. Any comma-separated table (.csv) is compared as a
+# whitespace-separated one, and a log without a row under its header fails.
+#
+# The run leaves its state in WORKING_DIRECTORY/conductor_run.txt for collect_conductor_golds.py:
+# "ran" once the simulation has ended well, "agreed" once the plotfile and the logs agree with
+# their golds, "passed" once TOTALS has been checked too; no file before.
 #
 # With OPTIONS (space-separated key=value inputs), the run takes them after the deck: a deck's
-# variant, such as its old forms of a model against golds written before the model changed.
+# variant, such as the old forms of a model against golds of their own.
 #
 # Variables: MPIEXEC, MPIEXEC_NUMPROC_FLAG, MPIEXEC_PREFLAGS, NRANKS, TEST_EXE, CONFIG, INPUT,
 # WORKING_DIRECTORY, FCOMPARE, PLTFILE, PLOT_GOLD, RTOL, ATOL, LOG, GOLD, SIGDIGITS, TOTALS,
@@ -60,8 +64,48 @@ erf_mpi_launcher_command(launch_one
     LAUNCHER "${MPIEXEC}" NUMPROC_FLAG "${MPIEXEC_NUMPROC_FLAG}" NRANKS 1
     PREFLAGS "${MPIEXEC_PREFLAGS}" CONTEXT "RunConductors.cmake")
 
+# Compare the run's file OUTPUT (relative to WORKING_DIRECTORY) with GOLD_FILE; stop if they differ
+function(check_log output gold_file)
+    set(run_table "${WORKING_DIRECTORY}/${output}")
+    if(NOT EXISTS "${run_table}")
+        message(FATAL_ERROR "RunConductors.cmake: the run wrote no ${output}")
+    endif()
+    if(NOT EXISTS "${gold_file}")
+        message(FATAL_ERROR "RunConductors.cmake: no gold ${gold_file} for ${output}")
+    endif()
+    get_filename_component(name "${output}" NAME)
+    if(name MATCHES "\\.csv$")
+        file(READ "${run_table}" run_text)
+        file(READ "${gold_file}" gold_text)
+        set(run_table "${WORKING_DIRECTORY}/compare_run_${name}.txt")
+        set(gold_file "${WORKING_DIRECTORY}/compare_gold_${name}.txt")
+        string(REPLACE "," " " run_text "${run_text}")
+        string(REPLACE "," " " gold_text "${gold_text}")
+        file(WRITE "${run_table}" "${run_text}")
+        file(WRITE "${gold_file}" "${gold_text}")
+    endif()
+    # two headers agree, and nothing is compared
+    file(STRINGS "${run_table}" rows)
+    list(LENGTH rows nrows)
+    if(nrows LESS 2)
+        message(FATAL_ERROR "RunConductors.cmake: ${output} holds no data rows")
+    endif()
+    erf_compare_data_logs("${run_table}" "${gold_file}" ${SIGDIGITS} 2 logs_agree log_message)
+    if(NOT logs_agree)
+        message(FATAL_ERROR "RunConductors.cmake: ${output} differs from its gold: ${log_message}")
+    endif()
+    message(STATUS "RunConductors: ${output} agrees with its gold (${nrows} lines)")
+endfunction()
+
 set(log "${WORKING_DIRECTORY}/simulation.log")
-file(REMOVE "${WORKING_DIRECTORY}/${LOG}")
+set(run_state "${WORKING_DIRECTORY}/conductor_run.txt")
+separate_arguments(extra UNIX_COMMAND "${EXTRA_LOGS}")
+# an earlier run's files must not pass for this one's; TOTALS may be empty
+set(outputs ${LOG} ${extra} ${TOTALS})
+file(REMOVE "${run_state}")
+foreach(output IN LISTS outputs)
+    file(REMOVE "${WORKING_DIRECTORY}/${output}")
+endforeach()
 file(REMOVE_RECURSE "${WORKING_DIRECTORY}/${PLTFILE}")
 separate_arguments(options UNIX_COMMAND "${OPTIONS}")
 execute_process(
@@ -74,6 +118,7 @@ if(NOT result EQUAL 0)
     file(READ "${log}" contents)
     message(FATAL_ERROR "RunConductors.cmake: the simulation failed (${result}):\n${contents}")
 endif()
+file(WRITE "${run_state}" "ran\n")
 
 # ---- plotfile against the gold ----
 execute_process(
@@ -86,51 +131,13 @@ if(NOT fc_result EQUAL 0)
     message(FATAL_ERROR "RunConductors.cmake: the plotfile differs from its gold (${fc_result}):\n${fc_out}")
 endif()
 
-# ---- the span's log against the gold log ----
-if(NOT EXISTS "${WORKING_DIRECTORY}/${LOG}")
-    message(FATAL_ERROR "RunConductors.cmake: the run wrote no ${LOG}")
-endif()
-erf_compare_data_logs("${WORKING_DIRECTORY}/${LOG}" "${GOLD}" ${SIGDIGITS} 2 logs_agree log_message)
-if(NOT logs_agree)
-    message(FATAL_ERROR "RunConductors.cmake: ${LOG} differs from its gold: ${log_message}")
-endif()
-file(STRINGS "${WORKING_DIRECTORY}/${LOG}" rows)
-list(LENGTH rows nrows)
-message(STATUS "RunConductors: ${LOG} agrees with its gold (${nrows} rows), plotfile agrees")
-
-# ---- further logs against their golds ----
-if(DEFINED EXTRA_LOGS AND NOT "${EXTRA_LOGS}" STREQUAL "")
-    separate_arguments(extra UNIX_COMMAND "${EXTRA_LOGS}")
-    foreach(extra_log IN LISTS extra)
-        get_filename_component(extra_name "${extra_log}" NAME)
-        set(extra_gold "${GOLD_DIR}/${extra_name}${GOLD_SUFFIX}")
-        if(NOT EXISTS "${WORKING_DIRECTORY}/${extra_log}")
-            message(FATAL_ERROR "RunConductors.cmake: the run wrote no ${extra_log}")
-        endif()
-        if(NOT EXISTS "${extra_gold}")
-            message(FATAL_ERROR "RunConductors.cmake: no gold ${extra_gold} for ${extra_log}")
-        endif()
-        set(run_table "${WORKING_DIRECTORY}/${extra_log}")
-        if(extra_name MATCHES "\\.csv$")
-            foreach(which run gold)
-                if(which STREQUAL "run")
-                    file(READ "${WORKING_DIRECTORY}/${extra_log}" table)
-                else()
-                    file(READ "${extra_gold}" table)
-                endif()
-                string(REPLACE "," " " table "${table}")
-                file(WRITE "${WORKING_DIRECTORY}/compare_${which}_${extra_name}.txt" "${table}")
-            endforeach()
-            set(run_table "${WORKING_DIRECTORY}/compare_run_${extra_name}.txt")
-            set(extra_gold "${WORKING_DIRECTORY}/compare_gold_${extra_name}.txt")
-        endif()
-        erf_compare_data_logs("${run_table}" "${extra_gold}" ${SIGDIGITS} 2 logs_agree log_message)
-        if(NOT logs_agree)
-            message(FATAL_ERROR "RunConductors.cmake: ${extra_log} differs from its gold: ${log_message}")
-        endif()
-        message(STATUS "RunConductors: ${extra_log} agrees with its gold")
-    endforeach()
-endif()
+# ---- the span's log and the further logs against their golds ----
+check_log("${LOG}" "${GOLD}")
+foreach(extra_log IN LISTS extra)
+    get_filename_component(extra_name "${extra_log}" NAME)
+    check_log("${extra_log}" "${GOLD_DIR}/${extra_name}${GOLD_SUFFIX}")
+endforeach()
+file(WRITE "${run_state}" "agreed\n")
 
 # ---- the spread source integrates to the force on the air ----
 if(DEFINED TOTALS AND NOT "${TOTALS}" STREQUAL "")
@@ -178,3 +185,5 @@ if(DEFINED TOTALS AND NOT "${TOTALS}" STREQUAL "")
     endif()
     message(STATUS "RunConductors: the integrated source equals the force on the air in every row of ${TOTALS}")
 endif()
+
+file(WRITE "${run_state}" "passed\n")

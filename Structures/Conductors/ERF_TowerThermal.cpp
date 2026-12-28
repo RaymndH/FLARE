@@ -364,6 +364,7 @@ void TowerThermal::write_checkpoint (const std::string& dir) const
             out << "\n";
         }
     }
+    out.close();
     if (!out) { Abort("cannot write the conductor checkpoint '" + dir + "/tower_thermal'"); }
 }
 

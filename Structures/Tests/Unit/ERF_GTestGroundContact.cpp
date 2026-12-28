@@ -70,6 +70,7 @@ TEST(GroundContactLog, TheTableListsEverySpan)
     std::ifstream in(f);
     std::vector<std::string> rows;
     for (std::string l; std::getline(in, l);) { rows.push_back(l); }
+    in.close();   // Windows does not remove a file that is open
     std::filesystem::remove_all(dir);
     ASSERT_EQ(rows.size(), 3u);
     EXPECT_EQ(rows[0], "span,nodes,nodes_on_ground,most_on_ground,most_time,first_touch_time");

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -107,8 +108,8 @@ std::string moordyn_input_text (const LineInputs& s, const ConductorInputs& in, 
 
 void write_moordyn_input (const std::string& fname, const LineInputs& s, const ConductorInputs& in, Real gravity)
 {
-    const auto slash = fname.rfind('/');
-    if (slash != std::string::npos) { UtilCreateDirectory(fname.substr(0, slash), 0755); }
+    const std::string dir = std::filesystem::path(fname).parent_path().string();
+    if (!dir.empty()) { UtilCreateDirectory(dir, 0755); }
     std::ofstream out(fname, std::ios::trunc);
     if (!out) { Abort("conductors." + s.name + ": cannot write the MoorDyn input file '" + fname + "'"); }
     out << moordyn_input_text(s, in, gravity, in.ground_contact ? seafloor_file(fname) : std::string());

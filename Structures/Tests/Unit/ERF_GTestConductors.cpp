@@ -161,6 +161,9 @@
 //     length around it, without it one span.
 // AFrameTowerOverAMembersStrengthLetsGoOfItsLines: with tower_failure = release a frame tower fails at its first
 //     member over its strength and lets go of its spans.
+// TheThermalModelsStartAndRestartAreReported: with a reference temperature the first step's length change is printed,
+//     with a warning when it is checked against a capacity; a restart without the thermal model removes the
+//     temperature log and names the thermal keys it does not use; a checkpoint a full disk does not take is refused.
 
 #include <algorithm>
 #include <array>
@@ -189,6 +192,7 @@
 #include <gtest/gtest.h>
 
 #include "ERF_GTestFPTraps.H"
+#include "ERF_GTestFullDisk.H"
 #include "ERF_GTestTempDir.H"
 #include "ERF_ActuatorSpreading.H"
 #include "ERF_Conductors.H"
@@ -1999,11 +2003,11 @@ TEST(Conductors, EachLineAndTowerSpreadsItsDragWithItsOwnWidth)
         EXPECT_LE(d.norm0(), tight * std::max(scale, ref->norm0()));
     }
     // and not those of one width for all: each choice a mutant would make moves the source by much more
-    for (const Real one : {Real(0.8), Real(1.2), Real(1.6)}) {
-        const auto other = sources(std::vector<Real>(eps.size(), one * dx));
+    for (const Real width : {Real(0.8), Real(1.2), Real(1.6)}) {
+        const auto other = sources(std::vector<Real>(eps.size(), width * dx));
         amrex::MultiFab d(sy.boxArray(), sy.DistributionMap(), 1, 0);
         amrex::MultiFab::LinComb(d, Real(1.0), sy, 0, Real(-1.0), other[1], 0, 0, 1, 0);
-        EXPECT_GT(d.norm0(), Real(0.01) * scale) << "one width of " << one << " cells for every node";
+        EXPECT_GT(d.norm0(), Real(0.01) * scale) << "one width of " << width << " cells for every node";
     }
     // the swapped mapping, the line's width on the towers and the type's on the line, differs too
     {
@@ -4539,4 +4543,92 @@ TEST(Conductors, AFrameTowerOverAMembersStrengthLetsGoOfItsLines)
     clear_tower_failure("Tfr");
     clear_capacities("Tfr");
     clear_towered_section("Tfr");
+}
+
+TEST(Conductors, TheThermalModelsStartAndRestartAreReported)
+{
+    const std::string dir = scratch("thermal_start");
+    set_inputs(dir, "Tth", false);
+    amrex::ParmParse pp("conductors"), pt("conductors.thermal"), pl("conductors.Tth");
+    pp.add("thermal_model", std::string("ieee738"));
+    pl.add("absorptivity", 0.5);
+    pl.add("emissivity", 0.5);
+    pl.add("heat_capacity", 1310.0);
+    pl.add("thermal_expansion", 1.9e-5);
+    Mesh m(false);
+    // still air at 300 K (26.85 C) and the reference pressure's density
+    amrex::MultiFab cons(m.ba, m.dm, RhoKE_comp + 1, 1);
+    cons.setVal(0.0);
+    const Real rho = p_0 / (R_d * Real(300.0));
+    cons.setVal(rho, Rho_comp, 1, 1);
+    cons.setVal(rho * Real(300.0), RhoTheta_comp, 1, 1);
+    auto start = [&] {
+        auto c = Conductors::create(0);
+        c->set_ground(nullptr, m.geom);
+        ::testing::internal::CaptureStdout();
+        c->advance(0, 0.0, 0.25, m.u, m.v, m.w, nullptr, nullptr, m.geom, &cons);
+        return std::make_pair(std::move(c), ::testing::internal::GetCapturedStdout());
+    };
+    const std::string change = "reference_temperature shortens spans in the first step", drop = "reference_temperature lengthens spans";
+    // the number after a text; a NaN when the text is not there
+    auto after = [] (const std::string& s, const std::string& text) {
+        const auto at = s.find(text);
+        return at == std::string::npos ? std::numeric_limits<double>::quiet_NaN() : std::stod(s.substr(at + text.size()));
+    };
+    const std::string warning = "WARNING this start-up is checked against the capacities";
+    EXPECT_EQ(start().second.find(change), std::string::npos) << "no reference temperature: the span starts at its input length";
+    pt.add("reference_temperature", 56.85);
+    std::string out = start().second;
+    // 30 K colder than the reference: 1.9e-5 x 30 = 0.057 % shorter, 3.0e7 N x 5.7e-4 = 17.1 kN
+    EXPECT_NE(out.find(change), std::string::npos) << out;
+    const double digits = std::is_same<Real, float>::value ? 1e-5 : 1e-9;
+    EXPECT_NEAR(after(out, "span 1 of line Tth by "), 0.057, 0.057 * digits) << out;
+    EXPECT_NEAR(after(out, "EA times that, "), 17100.0, 17100.0 * digits) << out;
+    EXPECT_EQ(out.find(drop), std::string::npos) << out;
+    EXPECT_EQ(out.find(warning), std::string::npos) << "nothing is checked";
+    pl.add("rated_breaking_strength", 1.4e5);
+    out = start().second;
+    EXPECT_NE(out.find(warning), std::string::npos) << out;
+    pp.add("capacity_check_start", 5.0);
+    auto run = start();
+    EXPECT_NE(run.second.find(change), std::string::npos) << run.second;
+    EXPECT_EQ(run.second.find(warning), std::string::npos) << "the checks start after it";
+    EXPECT_NEAR(after(run.second, "the capacities are checked from t = "), 5.0, 1e-5) << run.second;
+
+    // the restart without the thermal model
+    const std::string chk = dir + "/chk00001";
+    std::filesystem::create_directories(chk);
+    run.first->write_checkpoint(chk);
+    EXPECT_TRUE(std::filesystem::exists(dir + "/conductor_temperature.dat"));
+    // 20 K warmer than the reference: 0.038 % longer
+    pt.remove("reference_temperature");
+    pt.add("reference_temperature", 6.85);
+    out = start().second;
+    EXPECT_EQ(out.find(change), std::string::npos) << out;
+    EXPECT_NE(out.find(drop), std::string::npos) << out;
+    EXPECT_NEAR(after(out, "span 1 of line Tth by "), 0.038, 0.038 * digits) << out;
+    pp.remove("thermal_model");
+    ::testing::internal::CaptureStdout();
+    auto b = Conductors::create(0);
+    b->set_ground(nullptr, m.geom, chk);
+    out = ::testing::internal::GetCapturedStdout();
+    EXPECT_TRUE(b->restored());
+    EXPECT_FALSE(std::filesystem::exists(dir + "/conductor_temperature.dat")) << "the earlier run's rows are not this run's";
+    const std::string unused = "WARNING not used without conductors.thermal_model = ieee738: ";
+    EXPECT_NE(out.find(unused + "conductors.Tth.absorptivity, emissivity, heat_capacity, thermal_expansion\n"), std::string::npos) << out;
+    EXPECT_NE(out.find(unused + "conductors.thermal.reference_temperature\n"), std::string::npos) << out;
+#ifdef ERF_GTEST_HAS_FULL_DISK
+    const std::string chk_full = dir + "/chk_full";
+    std::filesystem::create_directories(chk_full);
+    std::string full;
+    {
+        const erf_gtest::FullDisk disk;
+        EXPECT_TRUE(disk.on());
+        full = erf_gtest::abort_message([&] { b->write_checkpoint(chk_full); });
+    }
+    EXPECT_NE(full.find("cannot write the conductor checkpoint state"), std::string::npos) << full;
+#endif
+    for (const char* k : {"absorptivity", "emissivity", "heat_capacity", "thermal_expansion", "rated_breaking_strength"}) { pl.remove(k); }
+    pp.remove("capacity_check_start");
+    pt.remove("reference_temperature");
 }

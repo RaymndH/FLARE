@@ -6,7 +6,8 @@
 
 Fetches only the needed GRIB messages of the HRRR pressure-level analysis (product prs, fxx 0) with Herbie
 (HGT, TMP, SPFH, UGRD, VGRD on isobaric levels) plus surface HGT and PRES (product sfc). U, V are rotated from
-grid- to earth-relative (alpha = sin(Latin1)(lon - LoV)). Writes
+grid- to earth-relative (alpha = sin(Latin1)(lon - LoV)); u, v are along true east and north, which differ from the
+domain's UTM axes by the grid convergence (under 1 degree for Marshall and Palisades, about 2 at a zone's edge). Writes
   <prefix>_sounding.txt  ERF input sounding: p_floor[hPa] theta_sfc[K] qv_sfc[g/kg]; then z theta qv u v,
                          z above the local ground (use with erf.input_sounding_{wind,theta}_above_ground)
   <prefix>_inflow.txt    # z u v T above ground (xlo.inflow_profile = "file")

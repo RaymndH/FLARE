@@ -3527,7 +3527,11 @@ the film temperature :math:`(T + T_a)/2` (IEEE Std 738-2023 eqs 12, 13, 15, 17).
 IEEE Std 738-2023 (4.4.6) interpolates the resistance between its values at
 25 and 75 °C up to 100 °C, and between 25 and 200 °C above it. A run whose
 conductors pass 100 °C under a fire should therefore give
-``resistance_temperatures = 25 200`` with the resistance at 200 °C.
+``resistance_temperatures = 25 200`` with the resistance at 200 °C. Where the
+source gives none, as the catalogs of ``Structures/Tools/wire_types`` for ACSR,
+AAC and AAAC, the line through 25 and 75 °C is extended; for the tool's 8
+ACSS sizes, which have ACSR's strands, the extension is within 2.0 % of the
+catalog's value at 200 °C.
 IEEE 738 states the convection correlations for a conductor hotter than the
 air. When the air is hotter, as inside a plume, the same correlations are used
 with the sign of :math:`T - T_a`, so heat flows into the conductor.
@@ -3630,7 +3634,17 @@ temperatures, :math:`L_{k,\mathrm{ref}}` the span's input unstretched length
 and :math:`T_{k,\mathrm{ref}}` the temperature it belongs to:
 ``conductors.thermal.reference_temperature`` when given (a stringing
 temperature, say), otherwise the span's mean steady temperature at the first
-step, so that the span starts at its input length. MoorDyn takes the new length
+step, so that the span starts at its input length. The lines are made at their
+input lengths, so with a ``reference_temperature`` the first step changes them all
+at once. Before a span colder than its reference has moved, it is pulled by up to
+:math:`EA\,\alpha_T (T_{k,\mathrm{ref}} - \bar T_k)` more than its still-air
+tension: 19.7 kN for a Drake conductor 30 K colder
+(:math:`EA` = 34.8 MN, :math:`\alpha_T` = 18.9e-6 per °C). A warmer span drops,
+pulls hard as it comes taut, and passes below its settled height on the way.
+The run prints the largest of each. When the capacities are checked from the first step it warns:
+set ``conductors.capacity_check_start`` past the time the lines need to settle,
+not only past the first step. A restart keeps the checkpoint's reference temperatures and refuses
+another ``reference_temperature``. MoorDyn takes the new length
 before the lines step (``MoorDyn_SetLineUnstretchedLength``), so the span
 lengthens and sags, and its tension falls.
 
@@ -3641,23 +3655,89 @@ temperature rise per unit irradiance times the sag per kelvin, stays below
 one (about 0.14 in the test case); above one the line would sag into the
 flames, which is a physical runaway, not a numerical one.
 
+Span rating
+~~~~~~~~~~~
+
+The rating of a conductor is the largest current it can carry in the weather
+around it without passing its maximum operating temperature
+:math:`T_{\max}`. It is what a grid operator compares with the current in the
+line. A line with ``conductors.<line>.max_operating_temperature`` has its spans
+rated at every output step. Setting :math:`dT_n/dt = 0` and :math:`T_n = T_{\max}`
+in :eq:`lt-balance` and solving for the current gives
+
+.. math::
+   :label: lt-rating
+
+   I_n = \sqrt{\frac{\max\left[ q_c(T_{\max}, T_{a,n}, V_n, \phi_n) + q_r(T_{\max}, T_{s,n}) - q_s - q_{f,n},\ 0 \right]}{R(T_{\max})}} ,
+   \qquad I_k = \min_{n \in k} I_n ,
+
+with the terms of the table above and :math:`I_k` the rating of span :math:`k`
+(A). The formula is direct, with no iteration. The span takes its lowest node's
+rating because the current is the same along the line, so the node with the least net
+cooling reaches :math:`T_{\max}` first. :math:`I_n` is 0 where the air, the sun
+and the fire alone would heat the conductor to :math:`T_{\max}` or above.
+
+Five points on how to read it:
+
+* It is a steady rating: the current the conductor could carry indefinitely in
+  the weather of that instant. A conductor takes minutes to warm, so in a
+  turbulent wind the instantaneous rating varies faster than the conductor's
+  temperature can follow. The lowest of many nodes in a gusty wind also lies below
+  the rating in the mean wind. Average before comparing with an operator's rating.
+* The surroundings temperature :math:`T_{s,n}` stays at the first step's air
+  temperature. If the ambient air has warmed since then, the rating is too high:
+  after 30 K of warming (10 to 40 °C, no sun) by 2 to 6 % at 100 °C with
+  emissivity 0.5, and by 4 to 14 % at 75 °C with emissivity 0.8, most in calm
+  air. Sun raises the error further. If the air has cooled, the rating is too low.
+* :math:`T_{\max}` is the utility's operating limit, which is set by clearance
+  and long-term loss of strength. Sag follows the span's mean temperature, so for
+  clearance the lowest node's rating is on the safe side. :math:`T_{\max}` is not
+  the temperature at which the conductor is damaged.
+* The rating does not use the line's own ``current``, and nothing in the run
+  depends on it.
+* A line that has let go (``failure_break``) is still rated: the rating does not
+  know about releases, which ``breaks.dat`` lists.
+
+``Structures/Tools/wire_types`` writes the inputs of 29 common ACSR, AAC, AAAC and
+ACSS conductors from a manufacturer's catalogs, with the final modulus of ACSR and
+the thermal expansion of ACSR and AAC from Farr (1980). In the catalogs' weather
+:eq:`lt-rating` gives their printed ampacities within 0.5 %, at 200 °C with the
+resistance at 25 and 200 °C (the tool's ``--hot``).
+
+The log also holds the rating with :math:`q_{f,n} = 0`, so the two columns show
+what the fire's radiation takes from the line. Both use the air temperature at the
+node: when the fire heats the air (coupling lagged or synchronous), the plume's
+warm air lowers both, and its wind changes both.
+
 Outputs and restart
 ~~~~~~~~~~~~~~~~~~~
+
+``<diagnostics_dir>/conductor_rating.dat``, for the lines with a
+``max_operating_temperature``, has one row per span and output step: the time,
+the line and span, :math:`T_{\max}`, the rating, the node that sets it, that
+node's air temperature, wind speed, wind angle and fire irradiance, the rating
+without the fire's radiation and the node that sets that one. Rows follow
+``conductors.diagnostics_int``. Nodes are numbered from 0 over all the line's nodes. The ratings have no state, so the checkpoint
+does not hold them; a restarted run continues the file, or removes it when it
+rates no line.
 
 ``<diagnostics_dir>/conductor_temperature.dat`` has one row per span and
 output step: the time, the line and span, the mean temperature, the hottest
 node's temperature and index, that node's air temperature, wind speed, wind
 angle and fire irradiance, the largest irradiance on the span, the thermal
 strain :math:`\alpha_T(\bar T_k - T_{k,\mathrm{ref}})` and the reference
-temperature; the hottest node is numbered from 0 over all the line's nodes.
+temperature; the spans, and the hottest node over all the line's nodes, are
+numbered from 0 (the run's messages count spans from 1).
 Rows follow ``conductors.diagnostics_int``. The checkpoint holds every node's
 temperature and surroundings temperature and each span's mean, reference
 temperature and reference length (``<chk>/conductors/thermal``). A restart
 restores them and sets the spans' lengths again, since MoorDyn-C's saved state
 holds the segment lengths but not the unstretched length. A checkpoint without
-them starts the temperatures afresh at the restart, with the spans' lengths as
-they are then; a run without the thermal model that restarts from a
-checkpoint with them says so, and its spans return to their input lengths.
+them starts the temperatures afresh at the restart, and the spans' input lengths
+belong to those temperatures, or to ``reference_temperature`` when given. A run
+without the thermal model that restarts from a
+checkpoint with them says so, its spans return to their input lengths, and
+``conductor_temperature.dat`` of the earlier run is removed.
 
 Limitations
 ~~~~~~~~~~~
@@ -3686,9 +3766,12 @@ Limitations
   strength above about 93 °C (aluminium) are not modelled; the temperatures are
   reported so that they can be checked against such limits.
 * One expansion coefficient serves at every temperature. An ACSR conductor
-  passes a knee point (about 70 to 120 °C) above which the aluminium carries no
+  passes a knee point above which the aluminium carries no
   tension and the steel core's smaller expansion and stiffness govern, so above
-  it a single :math:`\alpha_T` overstates the sag.
+  it a single :math:`\alpha_T` overstates the sag. The knee depends on the
+  stranding, the span, its tension and its permanent stretch: it is higher for a
+  tighter span with the same permanent stretch, and lower for a more stretched one. USDA RUS Bulletin 1724E-152, on distribution lines, puts it near
+  38 °C for 6/1 and 26/7 strands and near 75 °C for 18/1.
 * MoorDyn-C keeps each segment's volume proportional to its length, so a
   lengthened span gains mass in proportion (about 1 % at +500 K); the bundled
   stub keeps the mass.
@@ -3729,6 +3812,17 @@ Verification of the thermal model
    * - ``LineThermal.TheSpansLengthFollowsItsMeanTemperatureAndSurvivesARestart``
      - On the stub, MoorDyn's unstretched length equals :eq:`lt-length`; a
        checkpoint restores the temperatures to the bit and sets the length again.
+   * - ``LineThermal.ARestartKeepsTheReferenceTemperature``
+     - A restart with another ``reference_temperature`` than the checkpoint's stops,
+       naming both; the same value and none keep the span's length. A checkpoint
+       that cannot be written to a full disk stops the run.
+   * - ``LineThermal.AHeatReleaseThatIsNotFiniteIsRefused``
+     - A NaN or an infinite heat release in one fire cell stops the run, naming the cell.
+   * - ``Conductors.TheThermalModelsStartAndRestartAreReported`` (stub)
+     - The first step's length change with a ``reference_temperature`` is printed, with
+       a warning when it is checked against the capacities; a restart without the
+       thermal model removes the temperature log and names the thermal keys it does
+       not use.
    * - ``Conductors_FireHeating`` and its two-level variants (CTests, stub)
      - A 2e5 W/m\ :sup:`2` disc of 40 m radius under a 300 m span in still air,
        passive coupling. An independent calculation of every span node: the air
@@ -3736,16 +3830,48 @@ Verification of the thermal model
        fire cells and node positions (:math:`10^{-6}`), the temperatures with its
        own IEEE 738 terms (hottest node and span mean, :math:`10^{-3}` K), the
        reference temperature, the strain of every row and the final sag from the
-       stub's elastic parabola (:math:`10^{-4}` m). One level;
+       stub's elastic parabola (:math:`10^{-4}` m), and the span's rating with
+       and without the fire's radiation in every row (:math:`10^{-2}` A). One level;
        the lines on a level-1 patch with the fire on level 0; the fire on a
        level-1 patch with the lines on level 0. The first step sees no fire
        except when the fire is on the coarser level.
    * - ``Conductors_FireHeating_Restart`` (CTest, stub)
-     - A checkpoint at 10 s: the temperature log and the span's log equal the
-       uninterrupted run's.
+     - A checkpoint at 10 s: the temperature log, the rating log and the span's log
+       equal the uninterrupted run's.
    * - ``LineThermal.TheConductorRadiatesToItsSurroundingsNotToThePlume``
      - Plume air at 500 °C with surroundings at 26.7 °C: the heat gain and a
        step against the independent calculation.
+   * - ``LineThermal.TheRatingMatchesTheIndependentCalculation``
+     - :eq:`lt-rating` against the independent terms (:math:`10^{-8}` A): IEEE Std
+       738-2023's 1025 A sample rating (4.6.1), wind across, along and at 30°,
+       sun and elevation, a fire, plume air; 0 where the weather alone overheats
+       the conductor.
+   * - ``WireTypes.TheRatingIsTheCatalogsAmpacity``
+     - :eq:`lt-rating` against the ampacities a manufacturer prints for 29 ACSR,
+       AAC, AAAC and ACSS sizes at 75 °C, and for the 8 ACSS sizes at 200 °C,
+       within the rounding of the printed numbers and 0.1 %.
+   * - ``WireTypes.ACSSsResistanceAt200CFollowsFrom25And75C``
+     - The line through the resistances at 25 and 75 °C, extended to 200 °C, against
+       the catalog's value for the 8 ACSS sizes (2.5 %; the largest difference is
+       2.0 %).
+   * - ``WireTypes_*`` (CTests, Python)
+     - The inputs the wire-type tool writes: the same ampacities from an independent
+       balance, the Drake data of IEEE Std 738-2023, the 21 ACSR, AAC and
+       AAAC sizes against USDA RUS Bulletin 1724E-200, the stiffness and expansion of the
+       8 ACSR sizes against Farr (1980), the rated strengths of the 8 ACSS sizes, three
+       further ACSR rows with one, three and four aluminium layers, and every option's
+       range.
+   * - ``LineThermal.TheRatingAsTheLinesCurrentGivesTheLimitBack``
+     - A line that carries its rating has :math:`T_{\max}` as its steady
+       temperature with the surroundings at the air's temperature (:math:`10^{-8}` K), over 288 combinations of limit, weather
+       and fire (those with a rating above 0).
+   * - ``LineThermal.ASpanTakesItsWorstNodesRatingAndTheLogHoldsIt``
+     - A two-span line in a wind that differs by node: each span takes its lowest
+       node's rating, a fire moves it, and the log's rows agree.
+   * - ``LineThermal.OnlyTheLinesWithALimitAreRated``
+     - Of two lines the one without a limit has no rows in the log.
+   * - ``Conductors_Rating_NeedsModelAbort``, ``Conductors_Rating_RangeAbort`` (CTests)
+     - A rating without the thermal model, and a limit out of range, stop at start-up.
    * - ``LineThermal.APeriodicSourceIsSeenAcrossTheSeam``,
        ``LineThermal.TheWindsAngleToTheSpanAndTheReferenceTemperatureAreUsed``
      - The nearest image across a periodic boundary; a wind along and across
@@ -3763,6 +3889,14 @@ References
   IEEE Std 738-2012). IEEE, New York. ISBN 978-1-5044-9820-3.
   doi:10.1109/IEEESTD.2023.10382442. The equation
   numbers above are this edition's.
+* Prysmian. *TransPowr* Bare Overhead Conductor catalogs (US): ACSR, AAC, AAAC and
+  ACSS. https://na.prysmian.com.
+* U.S. Department of Agriculture, Rural Utilities Service (2015). *Design Manual for
+  High Voltage Transmission Lines*, Bulletin 1724E-200.
+* U.S. Department of Agriculture, Rural Utilities Service. *The Mechanics of Overhead
+  Distribution Line Conductors*, Bulletin 1724E-152.
+* Farr, H. H. (1980). *Transmission Line Design Manual*. U.S. Department of the
+  Interior, Water and Power Resources Service (Bureau of Reclamation), Denver.
 
 Tower steel temperature under a fire
 ------------------------------------

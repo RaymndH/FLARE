@@ -32,7 +32,8 @@ using namespace amrex;
 // stay at 1e-9, a single-precision build (float Real) gets 1e-6.
 constexpr double REAL_RTOL = std::is_same<amrex::Real, float>::value ? 1.0e-6 : 1.0e-9;
 
-namespace {
+// Named, not anonymous: on Windows CUDA takes a device lambda only in a function with external linkage
+namespace gtest_dust_column {
 
 constexpr int NZ = 8;
 constexpr Real DZ = 10.0;
@@ -109,7 +110,8 @@ Real value_at (const MultiFab& mf, int k, int comp)
     return v;
 }
 
-} // namespace
+} // namespace gtest_dust_column
+using namespace gtest_dust_column;
 
 TEST(DustColumn, StokesVelocityIsTheSlipCorrectedStokesLaw)
 {

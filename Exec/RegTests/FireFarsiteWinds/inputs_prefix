@@ -1,0 +1,5 @@
+# FireFarsiteWinds abort deck: a folder in the prefix, as Windows writes it. The
+# name is set here and not on the command line, where a Windows shell can drop
+# the backslash. The run stops at start-up naming the key.
+FILE = inputs_prescribed
+erf.fire.farsite_winds.prefix = "sub\run"

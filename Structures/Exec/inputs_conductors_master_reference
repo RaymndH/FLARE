@@ -141,7 +141,9 @@ conductors.thermal.solar_flux = 0.0        # Real in [0, 1500] (W/m^2). The sun'
                                                 #   them. Default: 0
 #conductors.thermal.reference_temperature = 15.0  # Real in [-50, 300] (C). The temperature at which the spans have
                                                 #   their input lengths. Default: none (each span's mean steady
-                                                #   temperature at the first step)
+                                                #   temperature at the first step). The first step changes the
+                                                #   lengths at once: set capacity_check_start past the time the
+                                                #   lines need to settle. A restart must give the same value or none
 conductors.thermal.towers = false          # true or false. The towers' steel temperature: every member of every
                                                 #   tower that bends as a frame follows EN 1993-1-2's heat balance of
                                                 #   unprotected steel under the fire, and the frame is rebuilt as the
@@ -271,8 +273,14 @@ conductors.L1.thermal_expansion = 1.93e-5    # Real in [0, 1e-4] (1/K). Each spa
 conductors.L1.current           = 600.0      # Real in [0, 1e5] (A). Its Joule heating. Default: 0
 conductors.L1.resistance        = 7.283e-5 8.688e-5  # 2 Reals > 0 (ohm/m). AC resistance at the two
                                                #   resistance_temperatures, linear through them, positive from -150
-                                               #   to 3000 C. Needed with a current; not used without. Default: none
+                                               #   to 3000 C. Needed with a current or a
+                                               #   max_operating_temperature; not used without. Default: none
 conductors.L1.resistance_temperatures = 25.0 75.0  # 2 increasing Reals in [-50, 500] (C). Default: 25 75
+conductors.L1.max_operating_temperature = 100.0  # Real in [0, 300] (C). The conductor temperature the spans are rated
+                                               #   for: the current that holds the conductor there in the weather at
+                                               #   each node, the lowest per span (conductor_rating.dat). The utility's
+                                               #   operating limit, not a damage temperature. Needs thermal_model =
+                                               #   ieee738 and resistance. Default: none (not rated)
 
 # the drag's width (needs drag_on_flow)
 conductors.L1.epsilon = 2.0                # Real > 0 (cells). Width of the Gaussian that spreads the drag of this

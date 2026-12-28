@@ -52,7 +52,10 @@ jobs:
       uses: ./.github/actions/free-space-ubuntu
 
     - name: Handle Dependencies
-      run: sudo apt-get install mpich libmpich-dev
+      # the Python packages are for the FireLines* tests, which CTestList.cmake registers only with them
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y mpich libmpich-dev python3-numpy python3-scipy python3-matplotlib
 
     - name: Install CCache
       run: Submodules/ERF/Submodules/AMReX/.github/workflows/dependencies/dependencies_ccache.sh
