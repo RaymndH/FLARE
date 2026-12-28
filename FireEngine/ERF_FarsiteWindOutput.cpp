@@ -230,6 +230,8 @@ FarsiteWindWriter::write_grids (const MultiFab& wind_ref, Real time, int step)
                 std::ofstream pf(prj, std::ios::trunc);
                 if (!pf.good()) { FileOpenFailed(prj); }
                 pf << m_prj_text;
+                pf.close();
+                if (!pf) { FileOpenFailed(prj); }
             }
         };
         write_asc(vel_f, spd, 2);

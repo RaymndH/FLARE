@@ -7444,7 +7444,7 @@ Diagnostics and output
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.farsite_winds.dir**                 | Output directory, created at start-up                      | String, non-empty              | "farsite_winds"        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
-| **erf.fire.farsite_winds.prefix**              | File-name prefix: <prefix>_<step>_vel.asc, _ang.asc        | String, no '/' or whitespace   | "flare"                |
+| **erf.fire.farsite_winds.prefix**              | File-name prefix: <prefix>_<step>_vel.asc, _ang.asc        | No '/', '\\' or whitespace     | "flare"                |
 |                                                | and <prefix>.atm                                           |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.farsite_winds.coarsen**             | Fire cells per output cell in x and y (vector mean of      | Integer >= 1                   | 1                      |

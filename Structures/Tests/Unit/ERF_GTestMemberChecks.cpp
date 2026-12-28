@@ -558,6 +558,13 @@ TEST(LatticeFrame, TheWrittenSubDynFileReadsBackTheSameFrame)
     const std::string path = (dir / "frame.dat").string();
     std::string err = write_subdyn(in, path, "test");
     ASSERT_TRUE(err.empty()) << err;
+    // the SSI file is named without its folder, so the two files can be moved together
+    {
+        std::ifstream f(path);
+        std::ostringstream text;
+        text << f.rdbuf();
+        EXPECT_NE(text.str().find("\"frame_ssi_" + std::to_string(in.supports[1].joint) + ".dat\""), std::string::npos);
+    }
     FrameInputs back;
     err = read_subdyn(path, back);
     ASSERT_TRUE(err.empty()) << err;

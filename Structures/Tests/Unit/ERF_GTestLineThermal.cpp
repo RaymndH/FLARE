@@ -243,7 +243,7 @@ TEST(LineThermal, TheSpanHelpersAreTrapezoidAndCentralDifferences)
 TEST(LineThermal, FireSourcesAreTheBurningCellsInOneOrder)
 {
     const amrex::Box dom(amrex::IntVect(0, 0, 0), amrex::IntVect(15, 15, 0));
-    const amrex::RealBox rb({0.0, 0.0, 0.0}, {160.0, 160.0, 10.0});
+    const amrex::RealBox rb({1000.0, -500.0, 0.0}, {1160.0, -180.0, 10.0});   // cells of 10 by 20 m
     const amrex::Geometry geom(dom, rb, 0, {0, 0, 0});
     amrex::BoxArray ba(dom);
     ba.maxSize(4);
@@ -251,19 +251,19 @@ TEST(LineThermal, FireSourcesAreTheBurningCellsInOneOrder)
     amrex::MultiFab q(ba, dm, 1, 0);
     fill_three_burning_cells(q);
     const StructureFire fire{geom, 0, 0.0, &q, nullptr, [] () { return amrex::Real(-1.0); }};
-    const auto all = gather_fire_sources(fire, {{0.0, 0.0, 0.0}}, {{1.0, 1.0, 1.0}}, -1.0);
+    const auto all = gather_fire_sources(fire, {{1000.0, -500.0, 0.0}}, {{1001.0, -499.0, 1.0}}, -1.0);
     ASSERT_EQ(all.size(), 3u);
-    EXPECT_EQ(all[0].x, 25.0);  EXPECT_EQ(all[0].y, 35.0); EXPECT_EQ(all[0].Q, 1.0e7);
-    EXPECT_EQ(all[1].x, 125.0); EXPECT_EQ(all[1].y, 35.0);
-    EXPECT_EQ(all[2].x, 55.0);  EXPECT_EQ(all[2].y, 145.0); EXPECT_EQ(all[2].Q, 2.0e7);
-    // within 40 m of a node box at (0..10, 0..10): only (25, 35)
-    const auto near = gather_fire_sources(fire, {{0.0, 0.0, 0.0}}, {{10.0, 10.0, 0.0}}, 40.0);
+    EXPECT_EQ(all[0].x, 1025.0); EXPECT_EQ(all[0].y, -430.0); EXPECT_EQ(all[0].Q, 2.0e7);
+    EXPECT_EQ(all[1].x, 1125.0); EXPECT_EQ(all[1].y, -430.0); EXPECT_EQ(all[1].Q, 2.0e7);
+    EXPECT_EQ(all[2].x, 1055.0); EXPECT_EQ(all[2].y, -210.0); EXPECT_EQ(all[2].Q, 4.0e7);
+    // within 70 m of a node box at (1000..1010, -500..-490): only (1025, -430)
+    const auto near = gather_fire_sources(fire, {{1000.0, -500.0, 0.0}}, {{1010.0, -490.0, 0.0}}, 70.0);
     ASSERT_EQ(near.size(), 1u);
-    EXPECT_EQ(near[0].x, 25.0);
-    // periodic in x: the reach does not cut in x, so (125, 35) comes back too
-    const auto wrapped = gather_fire_sources(fire, {{0.0, 0.0, 0.0}}, {{10.0, 10.0, 0.0}}, 40.0, {{160.0, 0.0}});
+    EXPECT_EQ(near[0].x, 1025.0);
+    // periodic in x: the reach does not cut in x, so (1125, -430) comes back too
+    const auto wrapped = gather_fire_sources(fire, {{1000.0, -500.0, 0.0}}, {{1010.0, -490.0, 0.0}}, 70.0, {{160.0, 0.0}});
     ASSERT_EQ(wrapped.size(), 2u);
-    EXPECT_EQ(wrapped[1].x, 125.0);
+    EXPECT_EQ(wrapped[1].x, 1125.0);
 }
 
 TEST(LineThermal, APeriodicSourceIsSeenAcrossTheSeam)

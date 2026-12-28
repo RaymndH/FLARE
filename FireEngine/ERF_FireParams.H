@@ -1758,9 +1758,9 @@ struct FireParams
            pp.query("farsite_winds.prefix", fw.prefix);
            if (fw.dir.empty())    { fail("erf.fire.farsite_winds.dir must not be empty"); }
            // the .atm fields are whitespace separated: no blank in a file name
-           if (fw.prefix.empty() || fw.prefix.find('/') != std::string::npos
+           if (fw.prefix.empty() || fw.prefix.find_first_of("/\\") != std::string::npos
                || fw.prefix.find_first_of(" \t\n\r\v\f") != std::string::npos) {
-               fail("erf.fire.farsite_winds.prefix must be a file name without '/' or whitespace, got \""
+               fail("erf.fire.farsite_winds.prefix must be a file name without '/', '\\' or whitespace, got \""
                     + fw.prefix + "\"");
            }
            pp.query("farsite_winds.coarsen", fw.coarsen);

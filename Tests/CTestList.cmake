@@ -832,6 +832,9 @@ add_test_fire_abort(FireFarsiteWinds_interval_abort FireFarsiteWinds inputs_pres
     "erf.fire.farsite_winds.interval must be 0 .off. or >= 60 s" "erf.fire.farsite_winds.interval=30")
 add_test_fire_abort(FireFarsiteWinds_key_without_interval_abort FireFarsiteWinds inputs_key_only
     "erf.fire.farsite_winds.units needs erf.fire.farsite_winds.interval > 0" "")
+# a folder in the prefix, as Windows writes it
+add_test_fire_abort(FireFarsiteWinds_prefix_abort FireFarsiteWinds inputs_prescribed
+    "erf.fire.farsite_winds.prefix must be a file name without" "erf.fire.farsite_winds.prefix=sub\\\\run")
 add_test_fire_abort(FireFarsiteWinds_coarsen_abort FireFarsiteWinds inputs_atmosphere
     "erf.fire.farsite_winds.coarsen = 7 must divide the fire grid, 60 x 20 cells" "erf.fire.farsite_winds.coarsen=7")
 
