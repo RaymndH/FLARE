@@ -670,10 +670,10 @@ add_test_fire_abort(FireBoxRatio5_abort       FireRestart           inputs_level
 # a restart on more ranks than the checkpoint has level-0 boxes (one box, two ranks)
 if(ERF_ENABLE_MPI AND NOT WIN32)
 add_test_fire_restart_abort(FireRestartRegridLevel0_abort FireRestart inputs_levelset_straight 1 1
-    "the fire model .its fire grid is built from the run's level boxes"
+    "the fire model without erf.fire.region .its fire grid is built from the run's level boxes"
     "erf.regrid_level_0_on_restart=1 amr.max_grid_size_x=8 amr.max_grid_size_y=8")
 add_test_fire_restart_abort(FireRestartMoreRanks_abort FireRestart inputs_levelset_straight 1 2
-    "the fire model .its fire grid is built from the run's level boxes" "")
+    "the fire model without erf.fire.region .its fire grid is built from the run's level boxes" "")
 # the lagged fire flux the coupling layer saves in the checkpoint: a restarted coupled
 # run gives the atmosphere and fire plotfiles of a straight run at zero tolerance, on
 # nine boxes over two ranks (a restart that dropped the flux injects no fire heat in
