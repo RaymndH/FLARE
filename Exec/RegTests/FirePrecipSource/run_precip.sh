@@ -4,17 +4,17 @@
 #   [MPIRUN="mpirun -np 1"] ./run_precip.sh /path/to/erf_exec [extra erf args...]
 #   SKIP_RUN=1 ./run_precip.sh x     # only rerun the checks on existing output
 #
-# Five 40-step runs of the same passive grass fire under Kessler rain: the
+# Six 40-step runs of the same passive grass fire under Kessler rain: the
 # historical deck with no rain key, the uniform 2 mm/hr rate, the atmosphere's
-# rain per column, the latter to a checkpoint at step 27, and the restart from
-# it. check_precip.py then compares the fire plotfiles at step 40 (see its
+# rain per column, the latter to a checkpoint at step 27, the restart from it,
+# and the atmosphere's rain with the fire grid on part of the domain. check_precip.py then compares the fire plotfiles at step 40 (see its
 # docstring for the checks). The 20-cell grid runs on one rank.
 
 set -u
 EXE=${1:?usage: run_precip.sh /path/to/erf_exec [extra args]}
 shift || true
 PY=${PYTHON:-python3}
-VARIANTS="legacy uniform atmosphere atmosphere_chk atmosphere_restart"
+VARIANTS="legacy uniform atmosphere atmosphere_chk atmosphere_restart region"
 
 for v in $VARIANTS; do
     if [ "${SKIP_RUN:-0}" = "1" ] && [ -f "run_$v.log" ]; then continue; fi

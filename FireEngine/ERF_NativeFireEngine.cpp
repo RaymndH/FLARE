@@ -20,6 +20,8 @@ native_fire_params (const FireCouplingParams& c)
     p.engine                = c.engine;
     p.grid_ratio            = c.grid_ratio;
     p.anchor_level          = c.anchor_level;
+    p.finest_level_coupling    = c.finest_level_coupling;
+    p.advance_with_finer_level = c.advance_with_finer_level;
     p.coupling_type         = c.coupling_type;
     p.heat_flux_alfg        = c.heat_flux_alfg;
     p.fire_atm_feedback     = c.fire_atm_feedback;

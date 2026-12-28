@@ -6449,13 +6449,14 @@ Master control
 |                                                | level below the finest prints a warning                    |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.finest_level_coupling**             | Where finer levels cover the fire grid, read their wind    | Boolean                        | false                  |
-|                                                | and heat them too; not with coupling_type = "synchronous"  |                                |                        |
-|                                                | or heat_open_fraction. With several fire cells per column  |                                |                        |
-|                                                | of the finest level it needs wind_interp = "nearest" or    |                                |                        |
-|                                                | advance_with_finer_level                                   |                                |                        |
+|                                                | and heat them too; not with coupling_type = "synchronous", |                                |                        |
+|                                                | heat_open_fraction or structures.wind_open_columns. With   |                                |                        |
+|                                                | several fire cells per column of a finer level it needs    |                                |                        |
+|                                                | wind_interp = "nearest" or advance_with_finer_level        |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.advance_with_finer_level**          | Step the fire with the one level above its own; needs      | Boolean                        | false                  |
-|                                                | finest_level_coupling and anchor_level = amr.max_level - 1 |                                |                        |
+|                                                | finest_level_coupling and anchor_level = amr.max_level - 1;|                                |                        |
+|                                                | not with precip_source = "atmosphere"                      |                                |                        |
 +------------------------------------------------+------------------------------------------------------------+--------------------------------+------------------------+
 | **erf.fire.region**                            | Part of its level the fire grid covers [m]: x low, y low,  | 4 Reals                        | the whole level        |
 |                                                | x high, y high, on that level's cell faces; the fire       |                                |                        |

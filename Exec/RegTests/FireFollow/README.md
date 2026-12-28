@@ -61,8 +61,25 @@ runs it.
 ./run_region_restart.sh /path/to/erf_exec mpirun -np
 ```
 
+`run_finer_wind.sh` checks that the fire reads level 1's wind. The other runs are in still air
+with a prescribed rate of spread, so they would pass without it. Here the wind has vertical
+shear and level 1 is refined in height too, so the lowest centres of the two levels, at 12.5 m
+and 25 m, have different winds. In the fire plotfile of step 4 the reference wind of every fire
+cell must be that of its column on level 1 inside level 1's box, and on level 0 outside, in the
+atmosphere plotfile of step 3 (the fire steps first). `wind` takes that wind as it is.
+`wind_z0` brings it to 6.1 m with a log profile over a roughness map of its own on each level
+(`erf.fire.wind_sample_z0_source = surface_layer`), with the fire grid on part of level 0
+(`erf.fire.region`). The `FireFollow_finer_wind` ctest runs it.
+
+| check | measured |
+|---|---|
+| fire cells inside level 1's box have its wind | 1024 cells, equal to every digit in both variants |
+| fire cells outside have level 0's wind | 15360 (`wind`) and 8192 (`wind_z0`) cells, equal to every digit |
+| level 0's wind differs from the fire's everywhere inside the box, so ignoring level 1 fails | at least 3.4 % (`wind`) and 4.0 % (`wind_z0`) |
+
 The `FireFollow` ctest (MPI builds, not Windows) runs the script on two ranks, in about
-a minute. Six more tests pass when the run stops with the expected message:
+a minute. Nine more tests pass when the run stops with the expected message, at start-up
+except for `FireFollow_indicator_abort`, which stops at the first regrid:
 
 | test | input that must be refused |
 |---|---|
@@ -72,3 +89,6 @@ a minute. Six more tests pass when the run stops with the expected message:
 | `FireFollow_buffer_abort` | `amr.n_error_buf` above 0 |
 | `FireFollow_ratio_abort` | a fire cell that would straddle two columns of level 1 |
 | `FireFollow_indicator_abort` | a refinement indicator that stays on and does not form one rectangle with the fire's box |
+| `FireFollow_bilinear_abort` | `wind_interp = bilinear` (the default) with several fire cells per column of level 1 and the fire stepping with level 0 |
+| `FireFollow_open_columns_abort` | `structures.wind_open_columns` |
+| `FireFollow_rain_abort` | `precip_source = atmosphere` with `advance_with_finer_level` |

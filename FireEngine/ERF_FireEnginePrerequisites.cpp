@@ -98,10 +98,50 @@ void verify_levelset_viscous_stability(const FireParams& fp, Real dx, Real dy)
     }
 }
 
+namespace {
+
+// What the engine cannot do with finer levels (erf.fire.finest_level_coupling), known from the
+// inputs: without these checks the run would stop at the first fire step that has a finer level,
+// after the ignition, or give the wrong rain.
+void verify_finer_level_coupling(const ERF& erf, int lev, const FireParams& fp)
+{
+    if (!fp.finest_level_coupling) { return; }
+    // Level lev's rain accumulation covers its whole step, taken before the fire's substeps: the
+    // first of them would get all of it and the others none.
+    if (fp.advance_with_finer_level && fp.precip_source == "atmosphere") {
+        Abort("[FIRE] erf.fire.advance_with_finer_level cannot be combined with erf.fire.precip_source ="
+              " atmosphere: the rain accumulates over the step of the fire grid's level, not over the fire's"
+              " own shorter step. Use erf.fire.precip_source = uniform, or"
+              " erf.fire.advance_with_finer_level = false.");
+    }
+    // a prescribed or frozen wind samples no level
+    if (erf.maxLevel() <= lev || fp.prescribed_wind || !fp.frozen_wind_file.empty()) { return; }
+    if (fp.structures.wind_open_columns) {
+        Abort("[FIRE] erf.fire.finest_level_coupling does not support"
+              " erf.fire.structures.wind_open_columns yet");
+    }
+    if (fp.wind_interp != 0 && !fp.advance_with_finer_level) {
+        int ratio = 1;
+        for (int l = lev; l < erf.maxLevel(); ++l) {
+            ratio *= erf.refRatio(l)[0];
+            if (fp.grid_ratio > ratio) {
+                Abort("[FIRE] erf.fire.finest_level_coupling with more than one fire cell per column of level "
+                      + std::to_string(l+1) + " (erf.fire.grid_ratio = " + std::to_string(fp.grid_ratio)
+                      + ", refinement ratio " + std::to_string(ratio) + ") needs erf.fire.wind_interp = nearest"
+                      " (the default is bilinear), or erf.fire.advance_with_finer_level = true");
+            }
+        }
+    }
+}
+
+} // namespace
+
 void verify_native_fire_prerequisites(const ERF& erf,
                                       int lev,
                                       const FireParams& fire_params)
 {
+    verify_finer_level_coupling(erf, lev, fire_params);
+
     // Check 11: the dust layer and the fire-dust coupling of this repository live
     // on level 0 and share the fire grid's index space; they cannot follow a
     // finer fire grid. (Upstream ERF's shared checks know nothing of the dust

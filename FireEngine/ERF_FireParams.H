@@ -35,6 +35,8 @@ struct FireParams
     // finer level the fire grid covers that level's refined region, which must be
     // one rectangle of full-height columns that never regrids.
     int               anchor_level        = -1;          ///< AMR level of the fire grid, -1 = the finest level
+    bool              finest_level_coupling    = false;  ///< erf.fire.finest_level_coupling, read by ERF (FireCouplingParams)
+    bool              advance_with_finer_level = false;  ///< erf.fire.advance_with_finer_level, read by ERF
     int               fuel_model_id       = 1;           ///< Fuel model code: Anderson 1-13; 101-204 with fuel_map.fuel_set = scott_burgan40; 1000-1015 for deck-defined custom fuels
     amrex::Real       moisture_1hr        = 0.08;        ///< 1-hour fuel moisture [fraction]
     amrex::Real       moisture_10hr       = 0.08;        ///< 10-hour fuel moisture [fraction]
@@ -2424,6 +2426,8 @@ struct FireParams
         c.engine                = engine;
         c.grid_ratio            = grid_ratio;
         c.anchor_level          = anchor_level;
+        c.finest_level_coupling    = finest_level_coupling;
+        c.advance_with_finer_level = advance_with_finer_level;
         c.coupling_type         = coupling_type;
         c.heat_flux_alfg        = heat_flux_alfg;
         c.fire_atm_feedback     = fire_atm_feedback;

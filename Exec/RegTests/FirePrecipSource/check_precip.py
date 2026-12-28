@@ -24,6 +24,9 @@ script exits 1 if any fails.
   snapshot   the checkpoint carries FirePrecipAccumPrev
   restart    the restarted run reproduces the straight run's level set, 1-h
              moisture and rain rate exactly
+  region     with the fire grid on part of the domain (erf.fire.region) every fire
+             cell has the rain rate and 1-h moisture of the same place in the
+             atmosphere variant, raining cells among them
 """
 import argparse
 import os
@@ -62,7 +65,7 @@ def main():
     ap.add_argument("--uniform-rate", type=float, default=2.0, help="erf.fire.precip_rate_mm_hr of inputs_uniform")
     args = ap.parse_args()
 
-    pf = {v: os.path.join(f"plt_fire_{v}", FIRE_PLT) for v in ("legacy", "uniform", "atmosphere", "atmosphere_restart")}
+    pf = {v: os.path.join(f"plt_fire_{v}", FIRE_PLT) for v in ("legacy", "uniform", "atmosphere", "atmosphere_restart", "region")}
     for v, p in pf.items():
         if not os.path.isdir(p):
             sys.exit(f"{p} not found: did the {v} run finish?")
@@ -140,6 +143,18 @@ def main():
         worst = max(worst, max(abs(a[i][j] - b[i][j]) for (i, j) in cells))
     check("restart", worst == 0.0,
           f"max |straight - restarted| over phi, 1-h moisture and rain rate: {worst:.1e}")
+
+    # region: the same place in the run with the fire grid on the whole domain
+    h, full = _read_header(pf["region"]), _read_header(pf["atmosphere"])
+    i0, j0 = (round((h["prob_lo"][d] - full["prob_lo"][d]) / h["dx"][d]) for d in (0, 1))
+    worst, rain = 0.0, 0
+    for f, a in (("fire_precip_mm_hr", rate_atm), ("fire_fuel_mc_1hr", mc_atm)):
+        b = plane(pf["region"], f)
+        worst = max(worst, max(abs(b[i][j] - a[i + i0][j + j0]) for i in range(len(b)) for j in range(len(b[0]))))
+        if f == "fire_precip_mm_hr":
+            rain, size = sum(1 for row in b for r in row if r >= args.min_rain), len(b) * len(b[0])
+    check("region", worst <= 1e-12 and rain == len(wet) and size < len(cells),
+          f"{size} fire cells from ({i0}, {j0}), {rain} of them raining; largest difference {worst:.1e}")
 
     print("ALL PASS" if all(results) else "SOME CHECKS FAILED")
     sys.exit(0 if all(results) else 1)

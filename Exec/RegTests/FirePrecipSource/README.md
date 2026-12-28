@@ -26,9 +26,10 @@ rest of the domain stays dry. The fire is passive, so the atmosphere is the
 same in every variant. The dead classes start at 0.06 / 0.07 / 0.09 and wet
 toward the humid air's equilibrium everywhere; the rain adds to that.
 
-Five 40-step runs: `legacy` (no rain key: the historical deck), `uniform`
+Six 40-step runs: `legacy` (no rain key: the historical deck), `uniform`
 (2 mm/hr), `atmosphere`, `atmosphere_chk` (to a checkpoint at step 27, while
-it rains) and `atmosphere_restart` (from it to step 40).
+it rains), `atmosphere_restart` (from it to step 40) and `region` (`atmosphere`
+with the fire grid on part of the domain, `erf.fire.region`, in several boxes).
 
 ```
 MPIRUN="mpirun -np 1" ./run_precip.sh /path/to/erf_exec
@@ -46,7 +47,9 @@ atmosphere plotfiles at steps 39 and 40 and the checkpoint) requires:
 - the rate of every fire cell equal to the change of its column's
   `rain_accum` over the last step times 3600 / dt, to round-off;
 - `FirePrecipAccumPrev` in the checkpoint, and the restarted run's level set,
-  1-hour moisture and rain rate identical to the straight run's.
+  1-hour moisture and rain rate identical to the straight run's;
+- `region`: every fire cell with the rain rate and 1-hour moisture of the same
+  place in `atmosphere`, all of its raining cells among them.
 
 On a binary without the option the first check fails (no field) and the
 script stops. A binary that writes the field but does not hand the rain to

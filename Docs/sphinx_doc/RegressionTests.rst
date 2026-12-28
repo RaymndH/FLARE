@@ -1090,16 +1090,18 @@ fire feedback must differ from the straight run in theta and the water vapour,
 so the comparison can see both fluxes.
 
 ``FirePrecipSource`` (MPI builds, not Windows) runs ``run_precip.sh`` on one
-rank: five 40-step runs of a passive grass fire under Kessler rain from a cold
+rank: six 40-step runs of a passive grass fire under Kessler rain from a cold
 column of air, with the rain that wets the dead fuel taken from nowhere (the
 historical deck), from the uniform ``erf.fire.precip_rate_mm_hr``, and from
 the atmosphere's rain per column (``erf.fire.precip_source = atmosphere``),
-the last also to a checkpoint and restarted from it. ``check_precip.py``
+the last also to a checkpoint and restarted from it, and with the fire grid on
+part of the domain (``erf.fire.region``). ``check_precip.py``
 requires the atmosphere's rain to raise the 1-hour moisture under the raining
 columns only and the uniform rate everywhere, the fire-grid rate
 ``fire_precip_mm_hr`` to equal the change of ``rain_accum`` over the last step
 times 3600 / dt on every fire cell, the checkpoint to carry the accumulation
-snapshot, and the restart to reproduce the straight run exactly.
+snapshot, the restart to reproduce the straight run exactly, and the fire grid on
+part of the domain to see the same rain and moisture as the whole one.
 ``FirePrecipSource_norain_abort``, ``FirePrecipSource_static_abort`` and
 ``FirePrecipSource_two_sources_abort`` pass when the atmosphere source stops
 at start-up under ``Kessler_NoRain``, with static moisture, and with a uniform
@@ -1140,8 +1142,13 @@ stop at that height; both levels must be warmed; and a restart must reproduce
 the fire and atmosphere plotfiles byte for byte. A fire lit at 20 s, with no level 1
 before it, must burn as in the run without level 1. ``FireFollow_region_restart``
 restarts a fire grid on part of level 0 (``erf.fire.region``), written on 4 ranks, on 4, 2
-and 6 ranks, and requires every field of the straight run. ``FireFollow_*_abort`` pass when
-the start-up check of an input with which level 1 could not follow the fire stops the run.
+and 6 ranks, and requires every field of the straight run. ``FireFollow_finer_wind`` runs a
+sheared wind with level 1 refined in height too, so that the two levels have different winds
+at their lowest centres: the fire's reference wind must be level 1's inside its box and level
+0's outside, also with each level's own roughness map and a fire grid on part of level 0.
+``FireFollow_*_abort`` pass when an input with which level 1 could not follow the fire, or the
+fire not use its wind or the rain, stops the run at start-up (``FireFollow_indicator_abort``:
+at the first regrid).
 
 ``FireStructureIgnition`` (MPI builds, not Windows) runs
 ``run_structure_ignition.sh`` on one rank: a grass fire lit against the wall

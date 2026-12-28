@@ -1,0 +1,9 @@
+FILE = inputs_base
+
+# inputs_atmosphere with the fire grid on part of the domain (erf.fire.region),
+# in several boxes. The rain per column is then kept on the fire grid's own
+# boxes; every fire cell must see the rain of the same place in inputs_atmosphere.
+erf.fire.precip_source = "atmosphere"
+erf.fire.fire_stats_csv_file = "fire_stats_region.csv"
+erf.fire.region = 200.0 500.0 1500.0 1500.0
+amr.max_grid_size = 10
