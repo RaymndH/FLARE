@@ -145,6 +145,7 @@ TEST(Capacities, TheTableAndTheFailureRowCarryEveryField)
     std::ifstream in(f);
     std::vector<std::string> rows;
     for (std::string l; std::getline(in, l);) { rows.push_back(l); }
+    in.close();   // Windows does not remove a file that is open
     std::filesystem::remove_all(dir);
     ASSERT_EQ(rows.size(), 4u);
     EXPECT_EQ(rows[0], "kind,component,demand,capacity,peak_ratio,peak_demand,peak_capacity,peak_time,"

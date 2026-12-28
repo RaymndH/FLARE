@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <set>
@@ -226,7 +227,7 @@ std::string read_subdyn (const std::string& path, FrameInputs& in)
     while (std::getline(f, line)) { if (!line.empty() && line.back() == '\r') { line.pop_back(); } lines.push_back(line); }
     in = FrameInputs();
     in.file = path;
-    const std::string dir = (path.find('/') == std::string::npos) ? std::string() : path.substr(0, path.rfind('/') + 1);
+    const std::filesystem::path dir = std::filesystem::path(path).parent_path();
     Reader r(std::move(lines), path);
     std::string title, err;
     std::vector<std::vector<std::string>> rows;
@@ -283,7 +284,8 @@ std::string read_subdyn (const std::string& path, FrameInputs& in)
             }
             if (rows[i].size() >= 8) {
                 s.ssi_file = unquote(rows[i][7]);
-                if (!s.ssi_file.empty() && s.ssi_file[0] != '/') { s.ssi_file = dir + s.ssi_file; }
+                // beside this file, unless the name is absolute: operator/ then keeps it as it is
+                if (!s.ssi_file.empty()) { s.ssi_file = (dir / s.ssi_file).string(); }
                 if (!(err = read_ssi(s.ssi_file, s)).empty()) { return at_line(path, row_lines[i]) + err; }
             }
         } else if (rows[i].size() != 1) {
@@ -528,7 +530,7 @@ std::string write_subdyn (const FrameInputs& in, const std::string& path, const 
     if (!err.empty()) { return err; }
     if (in.interface_joints.empty()) { return path + ": SubDyn needs at least one interface joint"; }
     const std::string stem = (path.size() > 4 && path.compare(path.size() - 4, 4, ".dat") == 0) ? path.substr(0, path.size() - 4) : path;
-    const std::string base = stem.substr(stem.rfind('/') == std::string::npos ? 0 : stem.rfind('/') + 1);
+    const std::string base = std::filesystem::path(stem).filename().string();
     std::ostringstream o;
     o << "----------- SubDyn MultiMember Support Structure Input File ---------------------------\n" << title << "\n"
       << "-------------------------- SIMULATION CONTROL -----------------------------------------\n"
