@@ -24,6 +24,7 @@ is tested. Grids are written every 60 s, at the steps that start at t = 0, 60 an
 | `inputs_atmosphere` | Wind interpolated from the ERF columns at 10 m; METRIC; `coarsen = 2`; fire plotfile at step 61 |
 | `inputs_no_start` | Abort deck: no `start_datetime` |
 | `inputs_key_only` | Abort deck: a `farsite_winds` key without `interval` |
+| `inputs_prefix` | Abort deck: a backslash in `prefix` |
 | `input_sounding` | Uniform u = 5, v = 2 m/s, theta = 300 K |
 | `utm13n.prj` | A UTM zone 13N projection, copied beside each grid |
 | `check_farsite_winds.py` | The check script (standard library and `erf_plotfile.py`) |
@@ -73,6 +74,7 @@ because the surface layer slows the wind at 10 m.
 | `FireFarsiteWinds_no_start_abort` | Missing `start_datetime` stops the run |
 | `FireFarsiteWinds_interval_abort` | `interval = 30` stops the run (the `.atm` keeps minutes) |
 | `FireFarsiteWinds_key_without_interval_abort` | A `farsite_winds` key without `interval` stops the run |
+| `FireFarsiteWinds_prefix_abort` | A folder in `prefix`, `sub\run`, stops the run |
 | `FireFarsiteWinds_coarsen_abort` | `coarsen = 7` does not divide 60 x 20 and stops the run |
 | `FarsiteWindsConvert_SelfTest` | The converter round-trips a synthetic grid |
 
