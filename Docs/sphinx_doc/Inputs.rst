@@ -3856,9 +3856,10 @@ List of Parameters
 |                                   | false; a level whose grids do not reach the domain top   |                              |                    |
 |                                   | falls back to the geometric construction                 |                              |                    |
 +-----------------------------------+----------------------------------------------------------+------------------------------+--------------------+
-| **erf.rebalance_wrf_input**       | rebalance (hydrostatically re-integrate) the state read  | Boolean                      | true               |
-|                                   | from ``wrfinput`` and ``wrfbdy``.  Forced to true if     |                              |                    |
-|                                   | ``avg_grid_faces_to_nodes`` is false                     |                              |                    |
+| **erf.rebalance_wrf_input**       | Deprecated.  The state read from ``wrfinput`` and        | Boolean                      | true               |
+|                                   | ``wrfbdy`` is always rebalanced (hydrostatically         |                              |                    |
+|                                   | re-integrated).  Setting it to true prints a warning;    |                              |                    |
+|                                   | setting it to false aborts                               |                              |                    |
 +-----------------------------------+----------------------------------------------------------+------------------------------+--------------------+
 | **erf.interp_atmos_from_coarse**  | For fine levels (lev > 0) with ``WRFInput``              | Boolean                      | false              |
 |                                   | initialization, interpolate atmospheric state (U, V, W,  |                              |                    |
@@ -4989,15 +4990,6 @@ List of Parameters
 | **erf.coupling_type**  | how data is exchanged between AMR levels.  Forced to     | OneWay, TwoWay     | TwoWay           |
 |                        | ``OneWay`` if some levels are anelastic and others       |                    |                  |
 |                        | compressible                                             |                    |                  |
-+------------------------+----------------------------------------------------------+--------------------+------------------+
-| **erf.momentum_reflux**| with ``TwoWay``, reflux the pressure impulse on the      | true / false       | true             |
-|                        | coarse/fine faces normal to the x- and y-momenta (see    |                    |                  |
-|                        | :ref:`MeshRefinement`). Only for fully compressible      |                    |                  |
-|                        | levels on flat meshes (constant or stretched dz)         |                    |                  |
-|                        | without EB: left at its default it is                    |                    |                  |
-|                        | off there and where the map factors can differ from one; |                    |                  |
-|                        | set to ``true`` there, the run stops. Not used with      |                    |                  |
-|                        | ``OneWay`` or with one level                             |                    |                  |
 +------------------------+----------------------------------------------------------+--------------------+------------------+
 
 Notes
@@ -7788,7 +7780,7 @@ fire and dust models are enabled; see :ref:`sec:DustFire`.
 MRF boundary layer with fire (FLARE)
 ------------------------------------
 
-Read from the ``erf`` prefix in ``Source/DataStructs/ERF_TurbStruct.H`` for
+Read from the ``erf`` prefix in ``Source/DataStructs/ERF_TurbStruct.cpp`` for
 the MRF scheme; every key also accepts a per-level ``_lev<N>`` form. See the
 MRF section of :ref:`PBLschemes`.
 
@@ -7929,7 +7921,7 @@ Solver Options in ``SolverChoice``
 
 This section is an index, not a second set of definitions.  It lists the
 complete set of inputs read by ``SolverChoice`` in
-``Source/DataStructs/ERF_DataStruct.H``, which holds most of the algorithmic and
+``Source/DataStructs/ERF_DataStruct.cpp``, which holds most of the algorithmic and
 physics-selection options for a run, grouped the way the code reads them.  Every
 parameter is defined exactly once, in the topic section linked beside it; follow
 the link for its acceptable values, default and meaning.  Unless noted
