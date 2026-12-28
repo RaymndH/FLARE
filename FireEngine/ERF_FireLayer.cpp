@@ -2757,7 +2757,7 @@ void FireLayer::rebuild_cell_rothermel_coefficients()
                                       m_params.fuel_map.fuel_set_id(), m_params.moisture_live,
                                       uniform_fuel_params(), m_params.use_wind_limit, m_params.wind_limit_mode,
                                       m_params.use_rothermel_a_formula, m_params.wrf_bmst_compat,
-                                    m_params.use_wrf_net_fuel_load);
+                                      m_params.use_wrf_net_fuel_load);
 }
 
 void FireLayer::fill_prescribed_ros(amrex::MultiFab& out) const
@@ -2856,7 +2856,7 @@ void FireLayer::rebuild_rothermel_table(amrex::Real m1, amrex::Real m10, amrex::
                                               m_params.use_wind_limit, fuel_params_table_host().data(),
                                               m_params.wind_limit_mode,
                                               m_params.use_rothermel_a_formula, m_params.wrf_bmst_compat,
-                                    m_params.use_wrf_net_fuel_load);
+                                              m_params.use_wrf_net_fuel_load);
     m_d_rc_table.resize(h_table.size());
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, h_table.begin(), h_table.end(),
                      m_d_rc_table.begin());

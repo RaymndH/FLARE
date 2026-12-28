@@ -84,12 +84,13 @@ limit :math:`U \le 0.9\,I_R` the lower :math:`I_R` also lowers the limit,
 which binds at that wind: the head rate drops 12.8 % (1.509 to 1.316 m/s; 0.09 %
 under the fuel-class cap).
 
-Both options act wherever the Rothermel coefficients are built: the uniform
+All three options act wherever the Rothermel coefficients are built: the uniform
 fuel, the per-fuel table of a fuel map (deck-defined fuels included) and the
 rebuild with :cpp:`erf.fire.moisture_dynamic`; that covers a hybrid with a
 Rothermel member. BEHAVE keeps its own Albini form, and the other models ignore
-both keys with a warning. ``Exec/RegTests/FireReactionVelocityFormula`` checks
-the head rate of each combination.
+the three keys with a warning. ``Exec/RegTests/FireReactionVelocityFormula`` checks
+the head rate of each combination, and of :cpp:`wrf_net_fuel_load_formula = "wrf"`
+on the uniform-fuel, fuel-map and per-cell paths.
 
 **References:**
 

@@ -1,0 +1,10 @@
+FILE = inputs_base
+
+# inputs_rothermel_bmst_wn through the per-fuel coefficient table, as
+# inputs_rothermel_bmst_map: the head rate must equal inputs_rothermel_bmst_wn's.
+erf.fire.reaction_velocity_formula = "rothermel"
+erf.fire.wrf_bmst_compat = true
+erf.fire.wrf_net_fuel_load_formula = "wrf"
+erf.fire.fuel_map.file = "fuel_map_fm1.asc"
+erf.fire.fuel_map.format = "ascii"
+erf.fire.rothermel_per_fuel = true

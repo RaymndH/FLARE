@@ -1,0 +1,6 @@
+FILE = inputs_base
+
+# all three Rothermel coefficient options as WRF-Fire has them
+erf.fire.reaction_velocity_formula = "rothermel"
+erf.fire.wrf_bmst_compat = true
+erf.fire.wrf_net_fuel_load_formula = "wrf"
