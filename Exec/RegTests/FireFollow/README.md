@@ -49,6 +49,18 @@ MPIRUN="mpirun -np 2" ./run_follow.sh /path/to/erf_exec
 The front check is about the coupling and the regridding, not about accuracy: in real
 wind the fire of a moving level differs from that of a fixed one by the changed inflow.
 
+`run_region_restart.sh` restarts a fire grid on part of level 0 (`erf.fire.region`) on other
+numbers of ranks. The deck runs on 4 level-0 boxes with the fire grid on 24 x 24 of the 32 x 32
+columns, is written on 4 ranks at step 30 and restarted on 4, 2 and 6; 6 ranks are more than the
+checkpoint has level-0 boxes, so level 0 is re-made. It does so with the fire stepping with
+level 0 (`lagged`) and with level 1 and `moisture_dynamic` (`finer`). Every field of every level
+at step 60 must equal the straight run's, cell by cell. The `FireFollow_region_restart` ctest
+runs it.
+
+```
+./run_region_restart.sh /path/to/erf_exec mpirun -np
+```
+
 The `FireFollow` ctest (MPI builds, not Windows) runs the script on two ranks, in about
 a minute. Six more tests pass when the run stops with the expected message:
 

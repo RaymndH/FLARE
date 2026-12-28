@@ -670,10 +670,10 @@ add_test_fire_abort(FireBoxRatio5_abort       FireRestart           inputs_level
 # a restart on more ranks than the checkpoint has level-0 boxes (one box, two ranks)
 if(ERF_ENABLE_MPI AND NOT WIN32)
 add_test_fire_restart_abort(FireRestartRegridLevel0_abort FireRestart inputs_levelset_straight 1 1
-    "the fire model .its fire grid is built from the run's level boxes"
+    "the fire model without erf.fire.region .its fire grid is built from the run's level boxes"
     "erf.regrid_level_0_on_restart=1 amr.max_grid_size_x=8 amr.max_grid_size_y=8")
 add_test_fire_restart_abort(FireRestartMoreRanks_abort FireRestart inputs_levelset_straight 1 2
-    "the fire model .its fire grid is built from the run's level boxes" "")
+    "the fire model without erf.fire.region .its fire grid is built from the run's level boxes" "")
 # the lagged fire flux the coupling layer saves in the checkpoint: a restarted coupled
 # run gives the atmosphere and fire plotfiles of a straight run at zero tolerance, on
 # nine boxes over two ranks (a restart that dropped the flux injects no fire heat in
@@ -706,6 +706,10 @@ endif()
 # stepping with the finer level, and restart
 if(ERF_ENABLE_MPI AND NOT WIN32)
 add_test_fire_script(FireFollow               FireFollow            run_follow.sh NRANKS 2)
+# a fire grid on part of level 0 (erf.fire.region) with a moving level 1: a checkpoint of 4
+# ranks restarted on 4, 2 and 6 gives every field of the straight run; 6 ranks re-make level 0
+add_test_fire_script(FireFollow_region_restart FireFollow           run_region_restart.sh NRANKS 6
+    ARGS ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${MPIEXEC_PREFLAGS})
 add_test_fire_abort(FireFollow_anchor_abort   FireFollow inputs_base
     "level 1 follows the fire" "erf.fire.anchor_level=1")
 add_test_fire_abort(FireFollow_height_abort   FireFollow inputs_base
